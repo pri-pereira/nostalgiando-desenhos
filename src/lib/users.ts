@@ -73,6 +73,26 @@ export async function checkIsAdmin(uid?: string | null, email?: string | null): 
   } catch (err) {
     console.warn("Aviso ao checar permissão de administrador no Firestore:", err);
   }
+
+  // Fallback server-side seguro: valida contra ADMIN_EMAILS (Sensitive Env na Vercel) sem expor a lista no cliente
+  if (email && typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/check-admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.isAdmin === true) {
+          return true;
+        }
+      }
+    } catch {
+      // Silencioso em dev local sem serverless /api
+    }
+  }
+
   return false;
 }
 
