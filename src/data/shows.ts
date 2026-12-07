@@ -551,9 +551,11 @@ export const getCachedShows = (): Show[] => {
   return DEFAULT_CATALOG_SHOWS;
 };
 
+let inFlightShowsPromise: Promise<Show[]> | null = null;
+
 /**
- * Busca todos os shows com proteção de cache com TTL de 30 minutos.
- * Evita o consumo excessivo de leituras no Firestore a cada reload de tela.
+ * Busca todos os shows com proteção de cache com TTL de 30 minutos
+ * e deduplicação de requisições simultâneas na mesma sessão.
  */
 export const getAllShows = async (forceRefresh: boolean = false): Promise<Show[]> => {
   if (typeof window === "undefined") {
@@ -574,8 +576,13 @@ export const getAllShows = async (forceRefresh: boolean = false): Promise<Show[]
     } catch (e) {
       console.warn("Aviso ao ler cache TTL:", e);
     }
+
+    if (inFlightShowsPromise) {
+      return inFlightShowsPromise;
+    }
   }
 
+  const loadPromise = (async (): Promise<Show[]> => {
   // 2. Se o cache expirou ou forceRefresh foi solicitado, busca no Firestore
   try {
     if (db) {
@@ -673,6 +680,19 @@ export const getAllShows = async (forceRefresh: boolean = false): Promise<Show[]
   }
 
   return getCachedShows();
+  })();
+
+  if (!forceRefresh) {
+    inFlightShowsPromise = loadPromise;
+  }
+
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightShowsPromise === loadPromise) {
+      inFlightShowsPromise = null;
+    }
+  }
 };
 
 export const syncAllShowsToCloud = async (): Promise<{ success: boolean; count: number; error?: string }> => {

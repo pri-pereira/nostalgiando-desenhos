@@ -7,7 +7,7 @@
  * - Fallback Offline Retrô ("Sem Sinal de TV / Fora do Ar")
  */
 
-const CACHE_NAME = "nostalgiando-v2";
+const CACHE_NAME = "nostalgiando-v3";
 const OFFLINE_URL = "/offline.html";
 
 const PRECACHE_ASSETS = [
@@ -123,8 +123,21 @@ self.addEventListener("fetch", (event) => {
   // Não interceptar requisições não-GET
   if (request.method !== "GET") return;
 
-  // 1. Requisições de API, Firestore e Auth: Network-Only
+  // 1. Requisições de API, Firestore, Auth e Streams de Vídeo/HLS: Network-Only (Bypass explícito)
+  const lowerPath = url.pathname.toLowerCase();
+  const isMediaStream =
+    lowerPath.endsWith(".m3u8") ||
+    lowerPath.endsWith(".ts") ||
+    lowerPath.endsWith(".m4s") ||
+    lowerPath.endsWith(".mp4") ||
+    lowerPath.endsWith(".webm") ||
+    lowerPath.endsWith(".mpd") ||
+    lowerPath.includes("/live/") ||
+    lowerPath.includes("/stream/") ||
+    lowerPath.includes("/hls/");
+
   if (
+    isMediaStream ||
     url.pathname.startsWith("/api/") ||
     url.hostname.includes("firestore.googleapis.com") ||
     url.hostname.includes("identitytoolkit.googleapis.com") ||

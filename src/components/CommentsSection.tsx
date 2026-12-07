@@ -1,8 +1,24 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/lib/authContext";
-import { db, collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp } from "@/lib/firebase";
-import { Send, Trash2, MessageSquare, AlertCircle } from "lucide-react";
+import {
+  db,
+  collection,
+  query,
+  orderBy,
+  limit,
+  startAfter,
+  getDocs,
+  addDoc,
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  type QueryDocumentSnapshot,
+  type DocumentData,
+} from "@/lib/firebase";
+import { Send, Trash2, MessageSquare, AlertCircle, Loader2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+
+const COMMENTS_PAGE_SIZE = 20;
 
 interface Comment {
   id: string;
@@ -56,41 +72,67 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ slug }) => {
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!db || !slug) return;
+  const mapDocToComment = (docSnap: QueryDocumentSnapshot<DocumentData>): Comment => {
+    const data = docSnap.data() as Record<string, any>;
+    const rawCreatedAt = data["createdAt"];
+    return {
+      id: docSnap.id,
+      userId: data["userId"],
+      userName: data["userName"] || "Usuário Anônimo",
+      userPhoto: data["userPhoto"],
+      text: data["text"],
+      createdAt: rawCreatedAt?.toDate ? rawCreatedAt.toDate().toISOString() : rawCreatedAt,
+    };
+  };
 
-    // Escuta em tempo real a coleção de comentários do desenho
-    const q = query(
-      collection(db, "shows", slug, "comments"),
-      orderBy("createdAt", "desc")
-    );
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const commentsList: Comment[] = [];
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          commentsList.push({
-            id: docSnap.id,
-            userId: data.userId,
-            userName: data.userName || "Usuário Anônimo",
-            userPhoto: data.userPhoto,
-            text: data.text,
-            createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt,
-          });
-        });
-        setComments(commentsList);
-      },
-      (err) => {
-        console.error("Erro ao carregar comentários:", err);
+  const loadComments = useCallback(
+    async (cursor?: QueryDocumentSnapshot<DocumentData> | null) => {
+      if (!db || !slug) return;
+      const isNextPage = Boolean(cursor);
+      if (isNextPage) {
+        setIsLoadingMore(true);
+      } else {
+        setIsLoading(true);
       }
-    );
 
-    return () => unsubscribe();
-  }, [slug]);
+      try {
+        const baseConstraints = [orderBy("createdAt", "desc"), limit(COMMENTS_PAGE_SIZE + 1)];
+        const q = cursor
+          ? query(collection(db, "shows", slug, "comments"), orderBy("createdAt", "desc"), startAfter(cursor), limit(COMMENTS_PAGE_SIZE + 1))
+          : query(collection(db, "shows", slug, "comments"), ...baseConstraints);
+
+        const snapshot = await getDocs(q);
+        const docs = snapshot.docs;
+        const pageHasMore = docs.length > COMMENTS_PAGE_SIZE;
+        const pageDocs = pageHasMore ? docs.slice(0, COMMENTS_PAGE_SIZE) : docs;
+        const mapped = pageDocs.map(mapDocToComment);
+
+        setHasMore(pageHasMore);
+        const last = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] ?? null : null;
+        setLastDoc(last);
+        setComments((prev) => (isNextPage ? [...prev, ...mapped] : mapped));
+      } catch (err) {
+        console.error("Erro ao carregar comentários:", err);
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
+    },
+    [slug]
+  );
+
+  useEffect(() => {
+    setComments([]);
+    setLastDoc(null);
+    setHasMore(false);
+    loadComments(null);
+  }, [loadComments]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,13 +146,24 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ slug }) => {
     setError(null);
 
     try {
-      await addDoc(collection(db, "shows", slug, "comments"), {
+      const trimmed = newComment.trim();
+      const userName = user.displayName || user.email?.split("@")[0] || "Usuário";
+      const docRef = await addDoc(collection(db, "shows", slug, "comments"), {
         userId: user.uid,
-        userName: user.displayName || user.email?.split("@")[0] || "Usuário",
+        userName,
         userPhoto: user.photoURL || null,
-        text: newComment.trim(),
+        text: trimmed,
         createdAt: serverTimestamp(),
       });
+      const newItem: Comment = {
+        id: docRef.id,
+        userId: user.uid,
+        userName,
+        text: trimmed,
+        createdAt: new Date().toISOString(),
+        ...(user.photoURL ? { userPhoto: user.photoURL } : {}),
+      };
+      setComments((prev) => [newItem, ...prev]);
       setNewComment("");
     } catch (err: any) {
       console.error("Erro ao postar comentário:", err);
@@ -124,6 +177,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ slug }) => {
     if (!window.confirm("Deseja mesmo apagar este comentário?")) return;
     try {
       await deleteDoc(doc(db, "shows", slug, "comments", commentId));
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err) {
       console.error("Erro ao excluir comentário:", err);
       alert("Erro ao excluir comentário. Você tem permissão?");
@@ -182,6 +236,31 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ slug }) => {
             </div>
           </form>
         )}
+
+        {isLoading && comments.length === 0 && (
+          <div className="flex items-center justify-center py-6 text-muted-foreground text-sm gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> Carregando comentários...
+          </div>
+        )}
+
+        {hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={isLoadingMore}
+              onClick={() => loadComments(lastDoc)}
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-secondary/70 px-5 py-2.5 text-xs font-bold text-foreground hover:bg-secondary transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {isLoadingMore ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando...
+                </>
+              ) : (
+                "Carregar mais comentários"
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Lista de Comentários */}
@@ -235,6 +314,31 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ slug }) => {
               </div>
             );
           })
+        )}
+
+        {isLoading && comments.length === 0 && (
+          <div className="flex items-center justify-center py-6 text-muted-foreground text-sm gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> Carregando comentários...
+          </div>
+        )}
+
+        {hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={isLoadingMore}
+              onClick={() => loadComments(lastDoc)}
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-secondary/70 px-5 py-2.5 text-xs font-bold text-foreground hover:bg-secondary transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {isLoadingMore ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando...
+                </>
+              ) : (
+                "Carregar mais comentários"
+              )}
+            </button>
+          </div>
         )}
       </div>
     </div>

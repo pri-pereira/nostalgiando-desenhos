@@ -88,7 +88,27 @@ service cloud.firestore {
 
       allow update: if request.auth != null && (
         isAdmin() || (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votedBy', 'votesCount'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votedBy', 'votesCount']) &&
+          request.resource.data.votesCount is number &&
+          resource.data.votesCount is number &&
+          request.resource.data.votedBy is list &&
+          resource.data.votedBy is list &&
+          (
+            // Upvote (+1): usuário não estava em votedBy e agora está
+            (
+              !(request.auth.uid in resource.data.votedBy) &&
+              (request.auth.uid in request.resource.data.votedBy) &&
+              request.resource.data.votedBy.size() == resource.data.votedBy.size() + 1 &&
+              request.resource.data.votesCount == resource.data.votesCount + 1
+            ) ||
+            // Remoção de voto (-1): usuário estava em votedBy e agora não está
+            (
+              (request.auth.uid in resource.data.votedBy) &&
+              !(request.auth.uid in request.resource.data.votedBy) &&
+              request.resource.data.votedBy.size() == resource.data.votedBy.size() - 1 &&
+              request.resource.data.votesCount == resource.data.votesCount - 1
+            )
+          )
         )
       );
 
@@ -109,6 +129,14 @@ service cloud.firestore {
     // - Acesso restrito a administradores
     match /processed_payments/{paymentId} {
       allow read, write: if isAdmin();
+    }
+
+    // Coleção de Canais ao Vivo (Live TV / Streams Contínuos)
+    // - Leitura pública permitida apenas para canais ativos (isActive == true); Admins podem ler todos
+    // - Criação, edição e exclusão estritamente restritas a administradores
+    match /live_channels/{channelId} {
+      allow read: if resource.data.isActive == true || isAdmin();
+      allow write: if isAdmin();
     }
 
     // Bloqueia qualquer outra coleção não mapeada por padrão

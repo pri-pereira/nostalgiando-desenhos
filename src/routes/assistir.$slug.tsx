@@ -33,6 +33,7 @@ import { CategoriesNavPanel } from "@/components/CategoriesNavPanel";
 import { StarRating } from "@/components/StarRating";
 import { CommentsSection } from "@/components/CommentsSection";
 import { TvCastModal } from "@/components/TvCastModal";
+import { ResilientVideoPlayer } from "@/components/ResilientVideoPlayer";
 import { useScreenCast } from "@/hooks/useScreenCast";
 import { getShow, getStaticShow, getCachedShows, getAllShows, type Episode, type Show } from "@/data/shows";
 import { useAuth } from "@/lib/authContext";
@@ -868,38 +869,20 @@ function Watch() {
                 </div>
               ) : episode.videoUrl ? (
                 <>
-                  {isDirectVideo ? (
-                    <video
-                      key={episode.id}
-                      ref={videoRef}
-                      src={directVideoSrc}
-                      controls
-                      autoPlay
-                      playsInline
-                      {...({
-                        "x-webkit-airplay": "allow",
-                        "webkit-playsinline": "true",
-                      } as any)}
-                      disableRemotePlayback={false}
-                      controlsList="nodownload"
-                      onLoadedMetadata={handleLoadedMetadata}
-                      onCanPlay={handleLoadedMetadata}
-                      onTimeUpdate={handleTimeUpdate}
-                      onPause={handleVideoPause}
-                      onSeeked={handleVideoPause}
-                      onEnded={handleVideoEnded}
-                      className="absolute inset-0 h-full w-full object-contain bg-black"
-                    />
-                  ) : (
-                    <iframe
-                      key={episode.id}
-                      src={episode.videoUrl}
-                      title={`${show.title} - ${episode.title}`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; presentation; remote-playback; display-capture"
-                      allowFullScreen
-                      className="absolute inset-0 h-full w-full border-0 bg-black"
-                    />
-                  )}
+                  <ResilientVideoPlayer
+                    key={episode.id}
+                    src={isDirectVideo ? directVideoSrc : episode.videoUrl}
+                    embedSrc={episode.videoUrl}
+                    title={`${show.title} - ${episode.title}`}
+                    videoRef={videoRef}
+                    onLoadedMetadata={handleLoadedMetadata}
+                    onCanPlay={handleLoadedMetadata}
+                    onTimeUpdate={handleTimeUpdate}
+                    onPause={handleVideoPause}
+                    onSeeked={handleVideoPause}
+                    onEnded={handleVideoEnded}
+                    onReportBrokenLink={() => setIsReportModalOpen(true)}
+                  />
 
                   {/* Botão Flutuante de Espelhar na TV no Player com Alto Destaque */}
                   <div className="absolute top-3 right-3 z-30 flex items-center gap-2">

@@ -98,6 +98,7 @@ import { EpisodesBatchManager } from "@/components/admin/EpisodesBatchManager";
 import { TmdbBatchSyncTab } from "@/components/admin/TmdbBatchSyncTab";
 import { AdminBentoGrid } from "@/components/admin/AdminBentoGrid";
 import { AdminRequestsTab } from "@/components/admin/AdminRequestsTab";
+import { AdminLiveChannelsTab } from "@/components/admin/AdminLiveChannelsTab";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -117,6 +118,7 @@ type AdminTab =
   | "categorias"
   | "usuarios"
   | "pedidos"
+  | "ao-vivo"
   | "manutencao"
   | "tmdb";
 
@@ -731,6 +733,7 @@ function AdminDashboard() {
     { id: "dashboard", icon: LayoutDashboard, label: "Dashboard" },
     { id: "titulos", icon: Film, label: "Todos os Títulos" },
     { id: "pedidos", icon: MessageSquare, label: "Pedidos Comunidade" },
+    { id: "ao-vivo", icon: Tv, label: "Canais ao Vivo" },
     { id: "tmdb", icon: Sparkles, label: "Sincronizador TMDB" },
     { id: "manutencao", icon: ShieldAlert, label: "Links Quebrados" },
     { id: "usuarios", icon: Users, label: "Usuários & VIP" },
@@ -965,6 +968,7 @@ function AdminDashboard() {
                   }}
                 />
               )}
+              {activeTab === "ao-vivo" && <AdminLiveChannelsTab />}
               {activeTab === "usuarios" && (
                 <AdminUsersTab
                   users={usersList}

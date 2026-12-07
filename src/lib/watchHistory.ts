@@ -1,4 +1,4 @@
-import { db, doc, setDoc, getDocs, collection } from "./firebase";
+import { db, doc, setDoc, getDocs, collection, query, orderBy, limit } from "./firebase";
 
 export interface WatchHistoryItem {
   showSlug: string;
@@ -268,7 +268,11 @@ export const saveWatchProgress = (
 export const syncWatchHistoryFromCloud = async (userId: string): Promise<WatchHistoryItem[]> => {
   if (typeof window === "undefined" || !userId || !db) return getWatchHistory(userId);
   try {
-    const colRef = collection(db, "users", userId, "watchHistory");
+    const colRef = query(
+      collection(db, "users", userId, "watchHistory"),
+      orderBy("updatedAt", "desc"),
+      limit(25)
+    );
     const snap = await getDocs(colRef);
     if (!snap.empty) {
       const cloudItems: WatchHistoryItem[] = snap.docs.map((d) => {

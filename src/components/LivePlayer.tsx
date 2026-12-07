@@ -1,0 +1,299 @@
+import React, { useEffect, useRef, useState, useCallback } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  Radio,
+  RotateCcw,
+  WifiOff,
+  ShieldAlert,
+  Crown,
+  Tv,
+  Loader2,
+} from "lucide-react";
+import type { LiveChannel } from "@/lib/liveChannels";
+import { isMixedContentUrl } from "@/components/ResilientVideoPlayer";
+
+type SignalStatus = "connecting" | "live" | "error" | "mixed-content";
+
+interface LivePlayerProps {
+  channel: LiveChannel;
+  hasVipAccess: boolean;
+  compact?: boolean;
+}
+
+export const LivePlayer: React.FC<LivePlayerProps> = ({
+  channel,
+  hasVipAccess,
+  compact = false,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsRef = useRef<any>(null);
+
+  const [status, setStatus] = useState<SignalStatus>("connecting");
+  const [errorDetail, setErrorDetail] = useState<string>("");
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const isLocked = channel.isVipOnly && !hasVipAccess;
+  const mixedContent = !isLocked && isMixedContentUrl(channel.streamUrl);
+
+  const handleReconnect = useCallback(() => {
+    setStatus("connecting");
+    setErrorDetail("");
+    setRetryCount(0);
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    setStatus(mixedContent ? "mixed-content" : "connecting");
+    setErrorDetail("");
+    setRetryCount(0);
+  }, [channel.id, channel.streamUrl, channel.streamType, mixedContent]);
+
+  // Motor HLS.js para streams .m3u8 (apenas no cliente)
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      isLocked ||
+      mixedContent ||
+      channel.streamType !== "hls" ||
+      !channel.streamUrl
+    ) {
+      return;
+    }
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    let cancelled = false;
+
+    const cleanup = () => {
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.destroy();
+        } catch {}
+        hlsRef.current = null;
+      }
+    };
+
+    const startHls = async () => {
+      cleanup();
+      setStatus("connecting");
+
+      // Suporte nativo no Safari / iOS
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = channel.streamUrl;
+        video.play().catch(() => {});
+        return;
+      }
+
+      try {
+        const HlsModule = await import("hls.js");
+        const Hls = HlsModule.default;
+        if (cancelled) return;
+
+        if (!Hls.isSupported()) {
+          setStatus("error");
+          setErrorDetail("Seu navegador não suporta transmissão HLS (.m3u8).");
+          return;
+        }
+
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          liveSyncDurationCount: 3,
+          backBufferLength: 30,
+        });
+        hlsRef.current = hls;
+
+        hls.loadSource(channel.streamUrl);
+        hls.attachMedia(video);
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!cancelled) {
+            setStatus("live");
+            video.play().catch(() => {});
+          }
+        });
+
+        hls.on(Hls.Events.ERROR, (_event: any, data: any) => {
+          if (cancelled || !data?.fatal) return;
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            setRetryCount((prev) => {
+              if (prev < 3) {
+                hls.startLoad();
+                return prev + 1;
+              }
+              setStatus("error");
+              setErrorDetail("Sinal indisponível ou bloqueio de origem (CORS) no servidor do canal.");
+              return prev;
+            });
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            setRetryCount((prev) => {
+              if (prev < 3) {
+                hls.recoverMediaError();
+                return prev + 1;
+              }
+              setStatus("error");
+              setErrorDetail("Erro de decodificação de mídia no sinal ao vivo.");
+              return prev;
+            });
+          } else {
+            cleanup();
+            setStatus("error");
+            setErrorDetail("Sinal fora do ar no momento.");
+          }
+        });
+      } catch {
+        if (!cancelled) {
+          setStatus("error");
+          setErrorDetail("Falha ao carregar o player HLS.");
+        }
+      }
+    };
+
+    startHls();
+
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [channel.id, channel.streamUrl, channel.streamType, isLocked, mixedContent, reloadNonce]);
+
+  return (
+    <div className="relative w-full aspect-video overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-black shadow-2xl">
+      {/* Barra superior de status AO VIVO */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 px-3 py-1 text-[11px] font-black tracking-wider text-white shadow-lg">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            AO VIVO
+          </span>
+
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/10 px-3 py-1 text-[11px] font-semibold text-zinc-200">
+            {status === "connecting" && (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+                Conectando sinal...
+              </>
+            )}
+            {status === "live" && (
+              <>
+                <Radio className="h-3 w-3 text-emerald-400" />
+                No ar
+              </>
+            )}
+            {(status === "error" || status === "mixed-content") && (
+              <>
+                <WifiOff className="h-3 w-3 text-rose-400" />
+                Sinal indisponível
+              </>
+            )}
+          </span>
+        </div>
+
+        {!isLocked && (
+          <button
+            type="button"
+            onClick={handleReconnect}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white transition-colors cursor-pointer"
+            title="Reconectar sinal do canal"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Reconectar sinal</span>
+          </button>
+        )}
+      </div>
+
+      {/* Paywall VIP */}
+      {isLocked ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900/95 to-amber-950/30 p-6 text-center">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shadow-lg">
+            <Crown className="h-7 w-7" />
+          </div>
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white mb-1">
+            Canal Exclusivo VIP
+          </h3>
+          <p className="text-xs sm:text-sm text-zinc-300 max-w-md mb-5">
+            O canal <strong className="text-amber-300">{channel.name}</strong> faz parte da programação exclusiva para membros VIP do Nostalgiando.
+          </p>
+          <Link
+            to="/vip"
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-6 py-3 text-sm font-black text-black shadow-lg transition-all"
+          >
+            <Crown className="h-4 w-4" />
+            Desbloquear Canais VIP
+          </Link>
+        </div>
+      ) : mixedContent ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-zinc-950/95 p-6 text-center">
+          <ShieldAlert className="h-10 w-10 text-amber-400 mb-3" />
+          <h3 className="text-base font-bold text-white mb-1">Sinal bloqueado (HTTP inseguro)</h3>
+          <p className="text-xs text-zinc-400 max-w-md">
+            Este canal está configurado com URL <code className="text-amber-300">http://</code>. Atualize para <code className="text-emerald-300">https://</code> no painel Admin para liberar a reprodução.
+          </p>
+        </div>
+      ) : !channel.streamUrl ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950 p-6 text-center text-zinc-400">
+          <Tv className="h-10 w-10 mb-2 opacity-50" />
+          <p className="text-sm font-medium">URL de stream não configurada para este canal.</p>
+        </div>
+      ) : channel.streamType === "embed" ? (
+        <iframe
+          key={`${channel.id}-${reloadNonce}`}
+          src={channel.streamUrl}
+          title={channel.name}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+          onLoad={() => setStatus("live")}
+          onError={() => {
+            setStatus("error");
+            setErrorDetail("O embed externo falhou ao carregar ou bloqueou incorporação.");
+          }}
+          className="absolute inset-0 h-full w-full border-0 bg-black"
+        />
+      ) : (
+        <video
+          key={`${channel.id}-${reloadNonce}`}
+          ref={videoRef}
+          src={channel.streamType === "mp4" ? channel.streamUrl : undefined}
+          controls
+          autoPlay
+          playsInline
+          onPlaying={() => setStatus("live")}
+          onCanPlay={() => setStatus("live")}
+          onError={() => {
+            if (channel.streamType !== "hls") {
+              setStatus("error");
+              setErrorDetail("Sinal indisponível ou bloqueio de origem (CORS).");
+            }
+          }}
+          className="absolute inset-0 h-full w-full object-contain bg-black"
+        />
+      )}
+
+      {/* Overlay de erro com botão de reconexão */}
+      {!isLocked && status === "error" && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/92 backdrop-blur-md p-6 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400">
+            <WifiOff className="h-6 w-6" />
+          </div>
+          <h3 className={`font-bold text-white mb-1 ${compact ? "text-sm" : "text-base"}`}>
+            Sinal indisponível / bloqueio de origem
+          </h3>
+          <p className="text-xs text-zinc-400 max-w-md mb-4">
+            {errorDetail || "Não foi possível sintonizar o canal no momento."}
+            {retryCount > 0 ? ` (${retryCount} tentativas automáticas)` : ""}
+          </p>
+          <button
+            type="button"
+            onClick={handleReconnect}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-5 py-2.5 text-xs font-black text-black transition-colors cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Reconectar sinal
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

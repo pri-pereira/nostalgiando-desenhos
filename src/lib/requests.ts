@@ -10,6 +10,7 @@ import {
   query,
   orderBy,
   where,
+  limit,
   arrayUnion,
   arrayRemove,
   increment,
@@ -38,10 +39,10 @@ export const REQUESTS_COLLECTION = "drawing_requests";
 /**
  * Busca todos os pedidos do mural ordenados por relevância e votos
  */
-export async function fetchDrawingRequests(): Promise<DrawingRequest[]> {
+export async function fetchDrawingRequests(maxResults = 50): Promise<DrawingRequest[]> {
   if (!db) return [];
   try {
-    const q = query(collection(db, REQUESTS_COLLECTION), orderBy("createdAt", "desc"));
+    const q = query(collection(db, REQUESTS_COLLECTION), orderBy("createdAt", "desc"), limit(maxResults));
     const snap = await getDocs(q);
 
     if (snap.empty) return [];
@@ -101,7 +102,8 @@ export async function checkUserMonthlyRequestLimit(
 
     const q = query(
       collection(db, REQUESTS_COLLECTION),
-      where("requestedByUid", "==", uid)
+      where("requestedByUid", "==", uid),
+      limit(15)
     );
     const snap = await getDocs(q);
 

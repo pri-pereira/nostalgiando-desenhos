@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Home, Film, Shuffle, Sparkles, Crown } from "lucide-react";
+import { Home, Radio, Shuffle, Sparkles, Crown } from "lucide-react";
 import { getCachedShows } from "@/data/shows";
 
 export function MobileBottomNav() {
@@ -33,11 +33,11 @@ export function MobileBottomNav() {
       isActive: currentPath === "/",
     },
     {
-      to: "/categoria/$id",
-      params: { id: "todos" },
-      label: "Catálogo",
-      icon: Film,
-      isActive: currentPath.startsWith("/categoria"),
+      to: "/ao-vivo",
+      label: "Ao Vivo",
+      icon: Radio,
+      isActive: currentPath === "/ao-vivo",
+      isLiveHighlight: true,
     },
     {
       action: handleRandomTune,
@@ -99,9 +99,22 @@ export function MobileBottomNav() {
               }`}
             >
               <div className="relative">
-                <Icon className={`h-5 w-5 ${active ? "text-primary" : item.isVipHighlight ? "text-amber-400" : ""}`} />
+                <Icon
+                  className={`h-5 w-5 ${
+                    active
+                      ? "text-primary"
+                      : item.isVipHighlight
+                      ? "text-amber-400"
+                      : (item as any).isLiveHighlight
+                      ? "text-rose-400"
+                      : ""
+                  }`}
+                />
                 {item.isVipHighlight && (
                   <span className="absolute -top-1 -right-1 h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
+                )}
+                {(item as any).isLiveHighlight && (
+                  <span className="absolute -top-1 -right-1 h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
                 )}
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight">{item.label}</span>

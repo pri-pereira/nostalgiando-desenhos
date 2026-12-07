@@ -1,7 +1,22 @@
-import { db, doc, setDoc, getDoc, deleteDoc, collection, getDocs } from "./firebase";
+import {
+  db,
+  doc,
+  setDoc,
+  getDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  query,
+  limit,
+  getAggregateFromServer,
+  average,
+  count,
+} from "./firebase";
 
 const LOCAL_FAVORITES_KEY = "nostalgiando_favorites";
 const LOCAL_RATINGS_KEY = "nostalgiando_ratings";
+const RATING_CACHE_TTL_MS = 5 * 60 * 1000;
+const averageRatingCache = new Map<string, { value: number; timestamp: number }>();
 
 // --- Favoritos --- //
 
@@ -11,7 +26,7 @@ export const getFavoriteShows = async (userId?: string): Promise<string[]> => {
   // Se logado e com DB, tenta buscar da nuvem
   if (userId && db) {
     try {
-      const favCol = collection(db, "users", userId, "favorites");
+      const favCol = query(collection(db, "users", userId, "favorites"), limit(100));
       const snapshot = await getDocs(favCol);
       if (!snapshot.empty) {
         return snapshot.docs.map(doc => doc.id);
@@ -97,47 +112,52 @@ export const getShowRating = async (slug: string, userId?: string): Promise<numb
   return null;
 };
 
-export const getShowAverageRating = async (slug: string): Promise<number> => {
+export const getShowAverageRating = async (slug: string, forceRefresh = false): Promise<number> => {
   if (typeof window === "undefined") return 0;
-  
-  let totalRating = 0;
-  let count = 0;
 
-  // Busca do Firestore (Médias reais requerem leitura da subcoleção no client para apps sem backend,
-  // ou aggregation queries, mas vamos usar getDocs para garantir compatibilidade simplificada aqui)
-  if (db) {
-    try {
-      const ratingsRef = collection(db, "shows", slug, "ratings");
-      const snap = await getDocs(ratingsRef);
-      if (!snap.empty) {
-        snap.forEach(doc => {
-          const val = doc.data().rating;
-          if (typeof val === 'number') {
-            totalRating += val;
-            count++;
-          }
-        });
-      }
-    } catch (e) {
-      console.warn("Aviso ao buscar média do Firestore:", e);
+  if (!forceRefresh) {
+    const cached = averageRatingCache.get(slug);
+    if (cached && Date.now() - cached.timestamp < RATING_CACHE_TTL_MS) {
+      return cached.value;
     }
   }
 
-  // Fallback ou mescla local se não houver nuvem
-  if (count === 0) {
+  let avg = 0;
+  let totalCount = 0;
+
+  // Aggregation query server-side do Firestore (evita ler todos os docs de ratings)
+  if (db) {
+    try {
+      const ratingsRef = collection(db, "shows", slug, "ratings");
+      const aggSnap = await getAggregateFromServer(ratingsRef, {
+        avgRating: average("rating"),
+        totalCount: count(),
+      });
+      const data = aggSnap.data();
+      totalCount = Number(data.totalCount || 0);
+      avg = totalCount > 0 && typeof data.avgRating === "number" ? data.avgRating : 0;
+    } catch (e) {
+      console.warn("Aviso ao buscar média agregada do Firestore:", e);
+    }
+  }
+
+  // Fallback local se não houver avaliações na nuvem
+  if (totalCount === 0) {
     try {
       const current = localStorage.getItem(LOCAL_RATINGS_KEY);
       if (current) {
         const ratings = JSON.parse(current);
-        if (ratings[slug]) {
-          totalRating += ratings[slug];
-          count++;
+        if (typeof ratings[slug] === "number") {
+          avg = ratings[slug];
+          totalCount = 1;
         }
       }
-    } catch (e) {}
+    } catch {}
   }
 
-  return count > 0 ? totalRating / count : 0;
+  const result = totalCount > 0 ? avg : 0;
+  averageRatingCache.set(slug, { value: result, timestamp: Date.now() });
+  return result;
 };
 
 export const rateShow = async (slug: string, rating: number, userId?: string): Promise<void> => {

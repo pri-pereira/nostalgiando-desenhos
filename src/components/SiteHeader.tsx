@@ -247,6 +247,16 @@ export function SiteHeader() {
               <span className="md:hidden">Aleatório</span>
             </button>
 
+            {/* Botão Canais ao Vivo */}
+            <Link
+              to="/ao-vivo"
+              className="hidden sm:flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:text-white hover:border-rose-400 hover:bg-rose-500/20 transition-all text-xs font-black active:scale-95"
+              title="Canais ao Vivo 24h"
+            >
+              <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+              <span>Ao Vivo</span>
+            </Link>
+
             {/* Botão Pedidos da Comunidade */}
             <Link
               to="/pedidos"

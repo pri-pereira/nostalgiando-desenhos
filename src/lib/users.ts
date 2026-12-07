@@ -17,23 +17,17 @@ export interface UserProfile {
   status: "ativo" | "inativo";
 }
 
-// Carrega lista de administradores a partir de variável de ambiente segura (Vercel/.env)
+// Carrega lista de administradores EXCLUSIVAMENTE a partir de variável de ambiente (Vercel/.env).
+// Nenhum e-mail pessoal fica hardcoded no bundle do cliente.
 const envAdminEmails = (import.meta.env.VITE_ADMIN_EMAILS || "")
   .split(",")
   .map((e: string) => e.trim().toLowerCase())
   .filter(Boolean);
 
-export const ADMIN_EMAILS: string[] =
-  envAdminEmails.length > 0
-    ? envAdminEmails
-    : [
-        "priscillasantosp24@gmail.com",
-        "juniordrones1981@gmail.com",
-        "alisson.moreira.dias.2005@gmail.com",
-      ];
+export const ADMIN_EMAILS: string[] = envAdminEmails;
 
 // Mantém exportação para compatibilidade com código existente
-export const ADMIN_EMAIL = ADMIN_EMAILS[0];
+export const ADMIN_EMAIL = ADMIN_EMAILS[0] || "";
 export const USERS_COLLECTION = "users";
 
 /**
@@ -428,11 +422,8 @@ export async function getAllUsers(): Promise<UserProfile[]> {
 export const TOTP_STORAGE_KEY = "nostalgiando_totp_secret";
 
 export async function saveAdminTotpSecret(uid: string, secret: string): Promise<void> {
-  if (typeof window !== "undefined") {
-    localStorage.setItem(`${TOTP_STORAGE_KEY}_${uid}`, secret);
-    localStorage.setItem(TOTP_STORAGE_KEY, secret);
-  }
-  if (db) {
+  // Não persiste segredo TOTP em localStorage para evitar exposição via XSS.
+  if (db && uid) {
     try {
       await setDoc(
         doc(db, USERS_COLLECTION, uid),
@@ -449,21 +440,11 @@ export async function saveAdminTotpSecret(uid: string, secret: string): Promise<
  * Recupera a chave secreta TOTP do Administrador
  */
 export async function getAdminTotpSecret(uid: string): Promise<string | null> {
-  if (typeof window !== "undefined") {
-    const localUid = localStorage.getItem(`${TOTP_STORAGE_KEY}_${uid}`);
-    if (localUid) return localUid;
-    const local = localStorage.getItem(TOTP_STORAGE_KEY);
-    if (local) return local;
-  }
-  if (db) {
+  if (db && uid) {
     try {
       const snap = await getDoc(doc(db, USERS_COLLECTION, uid));
       if (snap.exists() && snap.data()?.totpSecret) {
-        const secret = snap.data().totpSecret as string;
-        if (typeof window !== "undefined") {
-          localStorage.setItem(`${TOTP_STORAGE_KEY}_${uid}`, secret);
-        }
-        return secret;
+        return snap.data().totpSecret as string;
       }
     } catch (err) {
       console.warn("Aviso ao buscar segredo TOTP do Firestore:", err);
