@@ -16,6 +16,7 @@ import { LivePlayer } from "@/components/LivePlayer";
 import { useAuth } from "@/lib/authContext";
 import {
   fetchActiveLiveChannels,
+  formatChannelDisplayName,
   LIVE_CHANNEL_CATEGORIES,
   type LiveChannel,
 } from "@/lib/liveChannels";
@@ -168,7 +169,7 @@ function LiveChannelsPage() {
                         CH {String((activeIndex >= 0 ? activeIndex : 0) + 1).padStart(2, "0")}
                       </span>
                       <h2 className="font-display text-lg font-extrabold text-foreground truncate">
-                        {activeChannel.name}
+                        {formatChannelDisplayName(activeChannel.name)}
                       </h2>
                       {activeChannel.isVipOnly && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-primary/20 border border-primary/40 px-2 py-0.5 text-[10px] font-extrabold text-primary">
@@ -325,7 +326,7 @@ function LiveChannelsPage() {
                                 isSelected ? "text-primary" : "text-foreground"
                               }`}
                             >
-                              {ch.name}
+                              {formatChannelDisplayName(ch.name)}
                             </p>
                             {ch.isVipOnly && <Crown className="h-3.5 w-3.5 text-primary shrink-0" />}
                           </div>

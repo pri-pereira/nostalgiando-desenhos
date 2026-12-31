@@ -60,6 +60,7 @@ const EMPTY_FORM: Omit<LiveChannel, "id"> & { id?: string } = {
 export const AdminLiveChannelsTab: React.FC = () => {
   const [channels, setChannels] = useState<LiveChannel[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [form, setForm] = useState<Omit<LiveChannel, "id"> & { id?: string }>(EMPTY_FORM);
   const [isEditing, setIsEditing] = useState(false);
@@ -164,9 +165,12 @@ export const AdminLiveChannelsTab: React.FC = () => {
 
   const loadChannels = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const list = await fetchAllLiveChannelsAdmin();
       setChannels(list);
+    } catch (err: any) {
+      setLoadError(err?.message || "Não foi possível carregar os canais ao vivo.");
     } finally {
       setIsLoading(false);
     }
@@ -547,100 +551,114 @@ export const AdminLiveChannelsTab: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
-        <div>
-          <h2 className="font-display text-xl font-black text-white flex items-center gap-2">
-            <Radio className="h-5 w-5 text-rose-500" />
-            Canais ao Vivo ({channels.length})
-          </h2>
-          <p className="text-xs text-muted-foreground mt-1">
-            Gerencie canais 24h via HLS (.m3u8) ou Embed/Iframe, importe listas .M3U e teste o sinal antes de ativar.
-          </p>
+      {/* Cabeçalho — Modo Operate (precisão, escaneabilidade e 1 CTA primário) */}
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 sm:p-5 space-y-4 shadow-card">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-extrabold text-foreground flex items-center gap-2">
+              <Radio className="h-5 w-5 text-primary" />
+              Canais ao Vivo ({channels.length})
+            </h2>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              Gerencie canais 24h via HLS (.m3u8) ou Embed/Iframe, importe listas .M3U e teste o sinal antes de ativar.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCheckSavedChannelsHealth}
+              disabled={isCheckingChannels || channels.length === 0}
+              className="btn-physical inline-flex items-center gap-1.5 min-h-[40px] rounded-xl border border-border bg-surface-elevated hover:border-primary/40 px-3 text-xs font-bold text-foreground cursor-pointer disabled:opacity-40"
+            >
+              {isCheckingChannels ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-primary" />
+              )}
+              {isCheckingChannels
+                ? `Testando (${channelCheckProgress.done}/${channelCheckProgress.total})...`
+                : "Verificar sinal"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortAlphabetical((v) => !v)}
+              className={`btn-physical inline-flex items-center gap-1.5 min-h-[40px] rounded-xl border px-3 text-xs font-bold cursor-pointer ${
+                sortAlphabetical
+                  ? "border-primary/50 bg-primary/20 text-primary"
+                  : "border-border bg-surface-elevated hover:border-primary/40 text-foreground"
+              }`}
+            >
+              <ArrowDownAZ className="h-3.5 w-3.5" />
+              {sortAlphabetical ? "Ordem A–Z" : "Ordenar A–Z"}
+            </button>
+            <button
+              type="button"
+              onClick={loadChannels}
+              className="btn-physical inline-flex items-center gap-1.5 min-h-[40px] rounded-xl border border-border bg-surface-elevated hover:border-primary/40 px-3 text-xs font-bold text-foreground cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+              Recarregar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsM3uOpen((v) => !v);
+                setIsEditing(false);
+              }}
+              className="btn-physical inline-flex items-center gap-1.5 min-h-[40px] rounded-xl border border-border bg-surface-elevated hover:border-primary/40 px-3 text-xs font-bold text-foreground cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5 text-primary" />
+              Importar .M3U
+            </button>
+            {/* Único CTA primário forte */}
+            <button
+              type="button"
+              onClick={handleStartNew}
+              className="btn-physical inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-primary text-primary-foreground px-4 text-xs font-extrabold shadow-card hover:brightness-105 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              Novo Canal
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCheckSavedChannelsHealth}
-            disabled={isCheckingChannels || channels.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 px-3.5 py-2 text-xs font-bold text-sky-300 cursor-pointer disabled:opacity-40"
-          >
-            {isCheckingChannels ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Activity className="h-3.5 w-3.5" />
-            )}
-            {isCheckingChannels
-              ? `Testando (${channelCheckProgress.done}/${channelCheckProgress.total})...`
-              : "Verificar sinal"}
-          </button>
-          {duplicateChannels.length > 0 && (
-            <button
-              type="button"
-              onClick={handleRemoveDuplicates}
-              disabled={isRemovingDuplicates}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 text-xs font-bold text-amber-300 cursor-pointer disabled:opacity-40"
-            >
-              {isRemovingDuplicates ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
+        {/* Barra separada para ações de manutenção / destrutivas */}
+        {(duplicateChannels.length > 0 || activeOfflineChannels.length > 0) && (
+          <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Manutenção da grade:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {duplicateChannels.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRemoveDuplicates}
+                  disabled={isRemovingDuplicates}
+                  className="btn-physical inline-flex items-center gap-1.5 min-h-[36px] rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-3 text-xs font-bold text-rose-300 cursor-pointer disabled:opacity-40"
+                >
+                  {isRemovingDuplicates ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  Remover {duplicateChannels.length} duplicado{duplicateChannels.length > 1 ? "s" : ""}
+                </button>
               )}
-              Remover {duplicateChannels.length} duplicado{duplicateChannels.length > 1 ? "s" : ""}
-            </button>
-          )}
-          {activeOfflineChannels.length > 0 && (
-            <button
-              type="button"
-              onClick={handleDeactivateAllOffline}
-              disabled={isDeactivatingOffline}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-3.5 py-2 text-xs font-bold text-rose-300 cursor-pointer disabled:opacity-40"
-            >
-              <WifiOff className="h-3.5 w-3.5" />
-              Desativar {activeOfflineChannels.length} offline
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setSortAlphabetical((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
-              sortAlphabetical
-                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-                : "border-white/10 bg-white/5 hover:bg-white/10 text-zinc-200"
-            }`}
-          >
-            <ArrowDownAZ className="h-3.5 w-3.5" />
-            {sortAlphabetical ? "Ordem A–Z ativa" : "Ordenar A–Z"}
-          </button>
-          <button
-            type="button"
-            onClick={loadChannels}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-            Recarregar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsM3uOpen((v) => !v);
-              setIsEditing(false);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 text-xs font-bold text-emerald-300 cursor-pointer"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Importar lista .M3U
-          </button>
-          <button
-            type="button"
-            onClick={handleStartNew}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-black text-black cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Canal
-          </button>
-        </div>
+              {activeOfflineChannels.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDeactivateAllOffline}
+                  disabled={isDeactivatingOffline}
+                  className="btn-physical inline-flex items-center gap-1.5 min-h-[36px] rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-3 text-xs font-bold text-rose-300 cursor-pointer disabled:opacity-40"
+                >
+                  <WifiOff className="h-3.5 w-3.5" />
+                  Desativar {activeOfflineChannels.length} offline
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Painel de Importação .M3U */}
@@ -1100,24 +1118,46 @@ export const AdminLiveChannelsTab: React.FC = () => {
         </form>
       )}
 
-      {/* Lista de Canais */}
-      <div className="space-y-2.5">
-        {channels.length === 0 && !isLoading ? (
-          <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400">
-            Nenhum canal cadastrado ainda. Clique em <strong>Novo Canal</strong> ou{" "}
-            <strong>Importar lista .M3U</strong> para começar.
+      {/* Lista de Canais — Estados completos (Skeleton, Erro, Vazio, Lista Operate) */}
+      <div className="space-y-2">
+        {isLoading && channels.length === 0 ? (
+          <div className="space-y-2">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-18 rounded-xl border border-border bg-surface-raised animate-pulse"
+              />
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-2xl border border-rose-500/30 bg-surface-raised p-6 text-center space-y-3">
+            <p className="text-sm font-bold text-foreground">Erro ao carregar canais</p>
+            <p className="text-xs text-muted-foreground">{loadError}</p>
+            <button
+              type="button"
+              onClick={loadChannels}
+              className="btn-physical min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-primary text-primary-foreground px-5 text-xs font-extrabold cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </button>
+          </div>
+        ) : channels.length === 0 ? (
+          <div className="rounded-2xl border border-border bg-surface-raised p-8 text-center text-sm text-muted-foreground">
+            Nenhum canal cadastrado ainda. Clique em <strong className="text-foreground">Novo Canal</strong> ou{" "}
+            <strong className="text-foreground">Importar .M3U</strong> para começar.
           </div>
         ) : (
           displayedChannels.map((ch) => (
             <div
               key={ch.id}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-zinc-900/60 p-4"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-surface-raised p-3.5"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="text-xs font-mono font-bold text-zinc-500 w-6 text-center">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-xs font-mono font-bold text-muted-foreground w-7 text-center tabular-nums">
                   #{ch.order}
                 </span>
-                <div className="h-11 w-11 shrink-0 rounded-xl bg-zinc-950 border border-white/10 overflow-hidden grid place-items-center">
+                <div className="h-10 w-10 shrink-0 rounded-lg bg-surface-elevated border border-border overflow-hidden grid place-items-center">
                   {ch.logoUrl || ch.logo ? (
                     <img
                       src={ch.logoUrl || ch.logo}
@@ -1125,18 +1165,18 @@ export const AdminLiveChannelsTab: React.FC = () => {
                       className="h-full w-full object-contain p-1"
                     />
                   ) : (
-                    <Tv className="h-5 w-5 text-amber-400" />
+                    <Tv className="h-5 w-5 text-primary" />
                   )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-bold text-sm text-white truncate">{ch.name}</p>
-                    <span className="rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">
+                    <p className="font-bold text-sm text-foreground truncate">{ch.name}</p>
+                    <span className="rounded-md bg-surface-elevated border border-border px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
                       {ch.streamType === "iframe" ? "Iframe" : "HLS"}
                     </span>
                     {renderHealthBadge(channelHealthMap[ch.id])}
                     {ch.isVipOnly && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-primary/20 px-2 py-0.5 text-[10px] font-extrabold text-primary">
                         <Crown className="h-3 w-3" /> Vitalício
                       </span>
                     )}
@@ -1146,7 +1186,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-400 truncate mt-0.5">
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">
                     {ch.category} {ch.epgLabel ? `• ${ch.epgLabel}` : ""}
                   </p>
                 </div>
@@ -1157,7 +1197,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   type="button"
                   onClick={() => handleMoveOrder(ch, -1)}
                   title="Subir ordem"
-                  className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-zinc-300 cursor-pointer"
+                  className="btn-physical rounded-lg border border-border bg-surface-elevated hover:border-primary/40 p-2 text-foreground cursor-pointer"
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>
@@ -1165,7 +1205,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   type="button"
                   onClick={() => handleMoveOrder(ch, 1)}
                   title="Descer ordem"
-                  className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-zinc-300 cursor-pointer"
+                  className="btn-physical rounded-lg border border-border bg-surface-elevated hover:border-primary/40 p-2 text-foreground cursor-pointer"
                 >
                   <ArrowDown className="h-3.5 w-3.5" />
                 </button>
@@ -1173,30 +1213,34 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   type="button"
                   onClick={() => handleToggleActive(ch)}
                   title={ch.isActive ? "Desativar canal" : "Ativar canal"}
-                  className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-zinc-300 cursor-pointer"
+                  className="btn-physical rounded-lg border border-border bg-surface-elevated hover:border-primary/40 p-2 text-foreground cursor-pointer"
                 >
                   {ch.isActive ? (
                     <Eye className="h-3.5 w-3.5 text-emerald-400" />
                   ) : (
-                    <EyeOff className="h-3.5 w-3.5 text-zinc-500" />
+                    <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleEdit(ch)}
                   title="Editar canal"
-                  className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-amber-400 cursor-pointer"
+                  className="btn-physical rounded-lg border border-border bg-surface-elevated hover:border-primary/40 p-2 text-primary cursor-pointer"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(ch)}
-                  title="Excluir canal"
-                  className="rounded-lg border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 p-2 text-rose-400 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+
+                {/* Ação destrutiva separada por divisor visual */}
+                <div className="ml-2 pl-2 border-l border-border">
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(ch)}
+                    title="Excluir canal"
+                    className="btn-physical rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 p-2 text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           ))

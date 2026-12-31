@@ -53,6 +53,20 @@ export interface StreamHealthResult {
 }
 
 /**
+ * Formata o nome do canal para exibição limpa ao usuário final no /ao-vivo,
+ * removendo termos técnicos de bastidor como "[Geo-blocked]", "[Not 24/7]"
+ * e resoluções como "(1080p)", "(720p)", "(480p)", "(HD)", "(SD)".
+ */
+export function formatChannelDisplayName(rawName: string): string {
+  const cleaned = (rawName || "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\(\s*(?:\d{3,4}p|hd|sd|fhd|uhd|4k)\s*\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || (rawName || "Canal ao Vivo").trim();
+}
+
+/**
  * Retorna a URL do stream HLS roteada pelo proxy serverless (/api/stream-proxy)
  * para eliminar bloqueios de CORS e Mixed Content (http:// -> https://).
  */
