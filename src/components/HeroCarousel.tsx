@@ -100,33 +100,30 @@ export function HeroCarousel({ shows }: HeroCarouselProps) {
       onTouchStart={() => setIsPaused(true)}
       onTouchEnd={() => setIsPaused(false)}
     >
-      {/* Container Principal do Banner Hero em Glassmorphism Glossy */}
-      <div className="group rounded-3xl overflow-hidden shadow-[0_20px_60px_-15px_rgba(0,0,0,0.85)] border border-white/10 flex flex-col md:flex-row relative bg-card/90 backdrop-blur-2xl transition-all duration-500 hover:border-primary/40 hover:shadow-glow">
-        {/* Background Glow */}
-        <div className="absolute inset-0 bg-gradient-to-r from-primary/10 via-amber-500/5 to-transparent opacity-60 pointer-events-none" />
-
+      {/* Container Principal do Banner Hero — TV de Tubo / Sábado de Manhã */}
+      <div className="group rounded-3xl overflow-hidden shadow-card border border-border flex flex-col md:flex-row relative bg-surface-raised">
         {/* Lado Esquerdo: Informações do Título */}
-        <div className="p-6 sm:p-10 md:p-12 md:w-[48%] flex flex-col justify-center relative z-10 bg-card/75 backdrop-blur-2xl border-b md:border-b-0 md:border-r border-white/5 order-2 md:order-1">
+        <div className="p-5 sm:p-8 md:p-10 md:w-[48%] flex flex-col justify-center relative z-10 bg-surface-raised border-b md:border-b-0 md:border-r border-border order-2 md:order-1">
           {/* Badges de Destaque e Década */}
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-400 border border-amber-500/30 shadow-sm animate-pulse">
-              <Flame className="h-3.5 w-3.5 text-amber-400 fill-amber-400" />
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-primary border border-primary/30">
+              <Flame className="h-3.5 w-3.5 text-primary fill-primary" />
               {badge}
             </span>
 
-            <span className="rounded-lg bg-black/60 px-2.5 py-0.5 text-xs font-bold text-white border border-white/15 backdrop-blur-md">
+            <span className="rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-bold text-foreground border border-border">
               {decadeLabel} ({displayYear})
             </span>
 
-            <span className="rounded-lg bg-primary/15 px-2.5 py-0.5 text-xs font-bold text-primary border border-primary/20">
+            <span className="rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-bold text-muted-foreground border border-border tabular-nums">
               {show.episodes?.length || 0} episódios
             </span>
           </div>
 
-          {/* Título Principal */}
+          {/* Título Principal (sem gradient text) */}
           <h2
             key={`title-${show.slug}`}
-            className="text-3xl sm:text-4xl md:text-5xl font-display font-black text-transparent bg-clip-text bg-gradient-to-br from-white via-amber-100 to-amber-500 drop-shadow-lg mb-3 sm:mb-4 leading-tight animate-in fade-in slide-in-from-left-3 duration-300"
+            className="text-2xl sm:text-4xl md:text-5xl font-display font-extrabold text-foreground mb-2.5 sm:mb-4 leading-tight"
           >
             {show.title}
           </h2>
@@ -134,49 +131,49 @@ export function HeroCarousel({ shows }: HeroCarouselProps) {
           {/* Sinopse */}
           <p
             key={`synopsis-${show.slug}`}
-            className="text-muted-foreground mb-6 sm:mb-8 text-sm sm:text-base leading-relaxed line-clamp-3 md:line-clamp-4 animate-in fade-in duration-300"
+            className="text-muted-foreground mb-5 sm:mb-7 text-sm sm:text-base leading-relaxed line-clamp-3 md:line-clamp-4"
           >
             {show.synopsis}
           </p>
 
-          {/* Botões de Ação (Lei de Fitts: Botões táteis com altura > 50px) */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {/* 1 CTA primário forte + 1 secundário neutro (alcance do polegar >= 48px) */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
             <Link
               to="/assistir/$slug"
               params={{ slug: show.slug }}
-              className="min-h-[52px] h-13 sm:h-14 bg-gradient-to-r from-primary via-amber-500 to-amber-600 text-primary-foreground px-8 rounded-full font-bold text-base shadow-[0_0_25px_rgba(217,119,6,0.45)] transition-all hover:scale-105 active:scale-95 flex items-center justify-center gap-2.5 hover:shadow-[0_0_35px_rgba(217,119,6,0.65)] cursor-pointer"
+              className="btn-physical min-h-[52px] bg-primary text-primary-foreground px-7 rounded-2xl font-extrabold text-base shadow-card hover:brightness-105 flex items-center justify-center gap-2.5 cursor-pointer"
             >
               <Play className="h-5 w-5 fill-current" /> Assistir Agora
             </Link>
 
             <button
               onClick={handleToggleFavorite}
-              className={`min-h-[52px] h-13 sm:h-14 px-6 rounded-full border transition-all flex items-center justify-center gap-2 font-bold text-sm active:scale-95 cursor-pointer ${
+              className={`btn-physical min-h-[48px] px-5 rounded-2xl border flex items-center justify-center gap-2 font-bold text-sm cursor-pointer ${
                 isFavorited
-                  ? "bg-red-500/20 text-red-400 border-red-500/40 hover:bg-red-500/30"
-                  : "bg-secondary/50 text-foreground border-white/10 hover:bg-secondary hover:border-white/20"
+                  ? "bg-surface-elevated text-primary border-primary/40"
+                  : "bg-surface-elevated text-foreground border-border hover:border-primary/40"
               }`}
             >
               {isFavorited ? (
                 <>
-                  <Check className="h-4 w-4 text-red-400" />
-                  <span>✓ Na Minha Lista</span>
+                  <Check className="h-4 w-4 text-primary" />
+                  <span>Na Minha Lista</span>
                 </>
               ) : (
                 <>
-                  <Plus className="h-4 w-4 text-primary" />
-                  <span>+ Minha Lista</span>
+                  <Plus className="h-4 w-4 text-muted-foreground" />
+                  <span>Minha Lista</span>
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* Lado Direito: Capa e Pôster Clicável com Play */}
+        {/* Lado Direito: Único efeito uau controlado (moldura CRT sutil na completa, limpa na leve) */}
         <Link
           to="/assistir/$slug"
           params={{ slug: show.slug }}
-          className="md:w-[52%] bg-black relative aspect-video w-full border-l border-white/5 block group-hover:opacity-95 transition-opacity cursor-pointer overflow-hidden order-1 md:order-2"
+          className="md:w-[52%] bg-surface-base relative aspect-video w-full block cursor-pointer overflow-hidden order-1 md:order-2"
         >
           <SafePoster
             key={`img-${show.slug}`}
@@ -184,16 +181,19 @@ export function HeroCarousel({ shows }: HeroCarouselProps) {
             alt={show.title}
             title={show.title}
             priority={true}
-            className="absolute top-0 left-0 w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-700"
+            className="motion-physical absolute top-0 left-0 w-full h-full object-cover group-hover:scale-[1.02]"
           />
 
-          {/* Overlay de Sombra e Gradiente */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+          {/* Efeito CRT sutil (oculto automaticamente na Experiência Leve) */}
+          <div className="crt-overlay absolute inset-0" />
 
-          {/* Botão Play Centralizado com Glow */}
+          {/* Overlay de leitura */}
+          <div className="absolute inset-0 bg-gradient-overlay opacity-75 pointer-events-none" />
+
+          {/* Botão Play Centralizado */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-primary/90 text-white flex items-center justify-center backdrop-blur-md shadow-[0_0_35px_rgba(217,119,6,0.7)] group-hover:scale-110 transition-transform border border-white/20">
-              <Play className="h-8 w-8 sm:h-10 sm:w-10 fill-current translate-x-1" />
+            <div className="motion-physical w-15 h-15 sm:w-18 sm:h-18 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-card group-hover:scale-105">
+              <Play className="h-7 w-7 sm:h-8 sm:w-8 fill-current translate-x-0.5" />
             </div>
           </div>
 

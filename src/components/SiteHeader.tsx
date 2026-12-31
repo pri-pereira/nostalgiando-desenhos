@@ -25,6 +25,7 @@ export function SiteHeader() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [shows, setShows] = useState<Show[]>(() => getCachedShows());
 
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -124,13 +125,13 @@ export function SiteHeader() {
           <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
             <Link
               to="/"
-              className="flex min-w-0 items-center gap-2 sm:gap-2.5 transition-opacity hover:opacity-90 active:scale-95"
+              className="btn-physical flex min-w-0 items-center gap-2.5 hover:opacity-90"
             >
-              <span className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-glow border border-accent/30">
+              <span className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-card border border-accent/30">
                 <Tv className="h-5 w-5 sm:h-6 sm:w-6" />
               </span>
-              <span className="hidden xs:block min-w-0 font-display text-base sm:text-xl tracking-tight leading-tight">
-                <span className="block truncate text-primary font-bold text-shadow-premium">
+              <span className="block min-w-0 font-display text-base sm:text-xl tracking-tight leading-tight">
+                <span className="block truncate text-primary font-extrabold">
                   Nostalgiando
                 </span>
                 <span className="block truncate text-[10px] sm:text-[11px] font-bold tracking-[0.22em] text-accent">
@@ -140,8 +141,26 @@ export function SiteHeader() {
             </Link>
           </div>
 
-          {/* Barra de Busca Instantânea com Atalho Ctrl+K */}
-          <div className="relative flex-1 max-w-md mx-1 sm:mx-3" ref={searchContainerRef}>
+          {/* Botão Lupa no Mobile (não espreme logo e ações) */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsMobileSearchOpen((v) => !v);
+              setTimeout(() => searchInputRef.current?.focus(), 60);
+            }}
+            aria-label="Abrir busca"
+            className="sm:hidden btn-physical ml-auto grid h-10 w-10 place-items-center rounded-xl border border-border bg-surface-elevated text-foreground hover:border-primary/50"
+          >
+            {isMobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+          </button>
+
+          {/* Barra de Busca Instantânea (Desktop inline / Mobile expansível abaixo) */}
+          <div
+            className={`relative flex-1 max-w-md mx-1 sm:mx-3 ${
+              isMobileSearchOpen ? "hidden" : "hidden sm:block"
+            }`}
+            ref={searchContainerRef}
+          >
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted-foreground transition-colors group-focus-within:text-primary" />
               <input
@@ -382,6 +401,76 @@ export function SiteHeader() {
             )}
           </div>
         </div>
+
+        {/* Linha de Busca Expansível no Mobile */}
+        {isMobileSearchOpen && (
+          <div className="sm:hidden mt-2.5 pb-1 relative">
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted-foreground" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsSearchFocused(true);
+                }}
+                placeholder="Buscar desenhos clássicos..."
+                className="motion-physical h-11 w-full rounded-xl border border-border bg-surface-elevated pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  aria-label="Limpar busca"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {searchQuery.trim().length > 0 && (
+              <div className="mt-2 rounded-2xl border border-border bg-surface-elevated shadow-card p-2 space-y-1">
+                {searchResults.length > 0 ? (
+                  searchResults.map((item) => (
+                    <Link
+                      key={item.slug}
+                      to="/assistir/$slug"
+                      params={{ slug: item.slug }}
+                      onClick={() => {
+                        setIsMobileSearchOpen(false);
+                        setIsSearchFocused(false);
+                        setSearchQuery("");
+                      }}
+                      className="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-surface-raised motion-physical"
+                    >
+                      <div className="h-10 w-8 rounded-lg overflow-hidden bg-surface-base shrink-0 border border-border">
+                        {item.poster ? (
+                          <img src={item.poster} alt={item.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="h-full w-full flex items-center justify-center text-primary">
+                            <Film className="h-4 w-4" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-foreground truncate">{item.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {normalizeYear(item.year).displayYear} · {item.episodes?.length || 0} episódios
+                        </p>
+                      </div>
+                    </Link>
+                  ))
+                ) : (
+                  <div className="p-3 text-center text-xs text-muted-foreground">
+                    Nenhum desenho encontrado para "{searchQuery}"
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

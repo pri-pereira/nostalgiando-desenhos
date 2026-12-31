@@ -71,15 +71,15 @@ export function ShelfCarousel({ id, label, description, shows }: ShelfCarouselPr
   if (shows.length === 0) return null;
 
   return (
-    <section id={id} className="scroll-mt-28">
+    <section id={id} className="scroll-mt-28 mb-10 sm:mb-12">
       {/* Header da Prateleira */}
-      <div className="flex items-end justify-between gap-3 mb-3.5 px-1">
+      <div className="flex items-end justify-between gap-3 mb-4 px-1">
         <div>
           <div className="flex items-center gap-2.5">
-            <h2 className="font-display text-xl sm:text-2xl md:text-3xl text-foreground font-bold tracking-tight text-shadow-premium">
+            <h2 className="font-display text-xl sm:text-2xl md:text-3xl text-foreground font-extrabold tracking-tight">
               {label}
             </h2>
-            <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs uppercase font-extrabold tracking-wider text-primary border border-primary/20">
+            <span className="rounded-lg bg-surface-elevated px-2.5 py-0.5 text-xs font-extrabold text-primary border border-border tabular-nums">
               {shows.length}
             </span>
           </div>
@@ -95,10 +95,10 @@ export function ShelfCarousel({ id, label, description, shows }: ShelfCarouselPr
           <Link
             to="/categoria/$id"
             params={{ id }}
-            className="group inline-flex items-center gap-1 text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground hover:text-primary transition-all pb-0.5 mr-1"
+            className="motion-physical group inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-muted-foreground hover:text-primary pb-0.5 mr-1"
           >
             <span>Ver Tudo</span>
-            <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            <ChevronRight className="h-4 w-4 motion-physical group-hover:translate-x-0.5" />
           </Link>
 
           {/* Botões de Navegação Direta no Header */}
@@ -107,7 +107,7 @@ export function ShelfCarousel({ id, label, description, shows }: ShelfCarouselPr
               onClick={() => scroll("left")}
               disabled={!canScrollLeft}
               aria-label="Rolar carrossel para esquerda"
-              className="grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-secondary/60 text-foreground transition-all hover:bg-secondary hover:text-primary hover:border-primary/40 disabled:opacity-30 disabled:pointer-events-none active:scale-95 cursor-pointer"
+              className="btn-physical grid h-9 w-9 place-items-center rounded-xl border border-border bg-surface-elevated text-foreground hover:text-primary hover:border-primary/40 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -115,7 +115,7 @@ export function ShelfCarousel({ id, label, description, shows }: ShelfCarouselPr
               onClick={() => scroll("right")}
               disabled={!canScrollRight}
               aria-label="Rolar carrossel para direita"
-              className="grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-secondary/60 text-foreground transition-all hover:bg-secondary hover:text-primary hover:border-primary/40 disabled:opacity-30 disabled:pointer-events-none active:scale-95 cursor-pointer"
+              className="btn-physical grid h-9 w-9 place-items-center rounded-xl border border-border bg-surface-elevated text-foreground hover:text-primary hover:border-primary/40 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
             </button>

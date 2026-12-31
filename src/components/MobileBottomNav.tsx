@@ -61,7 +61,7 @@ export function MobileBottomNav() {
   ];
 
   return (
-    <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/85 backdrop-blur-2xl border-t border-white/10 pb-[calc(env(safe-area-inset-bottom,8px)+6px)] pt-1.5 px-3 shadow-[0_-10px_30px_rgba(0,0,0,0.8)]">
+    <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 surface-glass border-t border-border pb-[calc(env(safe-area-inset-bottom,8px)+6px)] pt-1.5 px-3 shadow-card">
       <div className="flex items-center justify-around max-w-md mx-auto">
         {navItems.map((item, idx) => {
           if (item.isSpecial) {
@@ -69,13 +69,13 @@ export function MobileBottomNav() {
               <button
                 key={idx}
                 onClick={item.action}
-                className="flex flex-col items-center justify-center -mt-5 relative active:scale-90 transition-transform cursor-pointer"
+                className="btn-physical flex flex-col items-center justify-center -mt-5 relative cursor-pointer"
                 title="Sintonizar TV"
               >
-                <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-amber-500 via-amber-600 to-orange-500 text-zinc-950 grid place-items-center shadow-[0_0_20px_rgba(245,158,11,0.5)] border-2 border-zinc-950">
+                <div className="h-12 w-12 rounded-2xl bg-primary text-primary-foreground grid place-items-center shadow-card border-2 border-background">
                   <Shuffle className="h-5 w-5" />
                 </div>
-                <span className="text-[10px] font-black text-amber-400 mt-1">
+                <span className="text-[10px] font-extrabold text-primary mt-1">
                   {item.label}
                 </span>
               </button>
@@ -90,12 +90,12 @@ export function MobileBottomNav() {
               key={idx}
               to={item.to as any}
               params={item.params as any}
-              className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all active:scale-95 ${
+              className={`btn-physical flex flex-col items-center justify-center py-1 px-2.5 rounded-xl ${
                 active
-                  ? "text-primary font-bold"
+                  ? "text-primary font-extrabold"
                   : item.isVipHighlight
-                  ? "text-amber-400/90 font-semibold hover:text-amber-300"
-                  : "text-muted-foreground hover:text-foreground font-medium"
+                  ? "text-accent font-bold"
+                  : "text-muted-foreground hover:text-foreground font-semibold"
               }`}
             >
               <div className="relative">
@@ -104,17 +104,14 @@ export function MobileBottomNav() {
                     active
                       ? "text-primary"
                       : item.isVipHighlight
-                      ? "text-amber-400"
+                      ? "text-accent"
                       : (item as any).isLiveHighlight
                       ? "text-rose-400"
                       : ""
                   }`}
                 />
-                {item.isVipHighlight && (
-                  <span className="absolute -top-1 -right-1 h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
-                )}
                 {(item as any).isLiveHighlight && (
-                  <span className="absolute -top-1 -right-1 h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-rose-500" />
                 )}
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight">{item.label}</span>

@@ -262,88 +262,90 @@ export function PedidosPage() {
       <SiteHeader />
 
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 w-full">
-        {/* Cabeçalho Hero do Mural */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8 sm:mb-10 border-b border-white/10 pb-8">
+        {/* Cabeçalho do Mural */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-8 border-b border-border pb-6">
           <div>
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-amber-500/30 bg-amber-500/15 text-amber-300 text-xs font-bold mb-3">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Voz da Comunidade Nostálgica</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-foreground tracking-tight">
+            <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-foreground tracking-tight">
               Mural de Pedidos de Desenhos
             </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               Qual clássico da sua infância está faltando por aqui? Peça o seu desenho ou vote nos
-              pedidos da comunidade para trazermos para o acervo com episódios completos!
+              pedidos da comunidade para trazermos para o acervo!
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              onClick={handleOpenCreateModal}
-              className="h-12 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-600 to-orange-500 text-zinc-950 font-black text-xs sm:text-sm shadow-[0_0_25px_rgba(245,158,11,0.35)] hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center gap-2"
-            >
-              <Plus className="h-4 w-4 text-zinc-950 stroke-[3]" />
-              <span>Pedir um Desenho</span>
-            </button>
-          </div>
+          {/* Oculto no estado vazio para não competir com o CTA principal "Fazer Pedido Agora" */}
+          {(loading || filteredRequests.length > 0) && (
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                onClick={handleOpenCreateModal}
+                className="btn-physical min-h-[48px] w-full sm:w-auto px-6 rounded-2xl bg-primary text-primary-foreground font-extrabold text-sm shadow-card hover:brightness-105 cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Plus className="h-4 w-4 stroke-[3]" />
+                <span>Pedir um Desenho</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Barra de Filtros e Busca Rápida */}
+        {/* Barra de Filtros (com fade indicando rolagem lateral) e Busca Rápida */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mb-8">
-          {/* Abas de Filtros */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none">
-            {[
-              { id: "all", label: "Todos os Pedidos" },
-              { id: "top", label: "Mais Votados" },
-              { id: "vip", label: "Pedidos VIP", icon: Crown },
-              { id: "in_progress", label: "Buscando Episódios" },
-              { id: "added", label: "Já no Catálogo" },
-            ].map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setActiveFilter(f.id as any)}
-                className={`h-10 px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeFilter === f.id
-                    ? "bg-primary text-primary-foreground shadow-md"
-                    : "border border-white/10 bg-secondary/40 text-muted-foreground hover:text-foreground hover:bg-secondary/70"
-                }`}
-              >
-                {f.icon && <f.icon className="h-3.5 w-3.5 text-amber-400" />}
-                <span>{f.label}</span>
-              </button>
-            ))}
+          <div className="relative w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 pr-8 sm:pr-0 scrollbar-none">
+              {[
+                { id: "all", label: "Todos os Pedidos" },
+                { id: "top", label: "Mais Votados" },
+                { id: "vip", label: "Pedidos VIP", icon: Crown },
+                { id: "in_progress", label: "Buscando Episódios" },
+                { id: "added", label: "Já no Catálogo" },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setActiveFilter(f.id as any)}
+                  className={`btn-physical min-h-[40px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                    activeFilter === f.id
+                      ? "bg-primary text-primary-foreground shadow-card"
+                      : "border border-border bg-surface-raised text-muted-foreground hover:text-foreground hover:bg-surface-elevated"
+                  }`}
+                >
+                  {f.icon && <f.icon className="h-3.5 w-3.5 text-primary" />}
+                  <span>{f.label}</span>
+                </button>
+              ))}
+            </div>
+            {/* Indicação visual de rolagem lateral no mobile */}
+            <div className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-1 w-10 bg-gradient-to-l from-background to-transparent" />
           </div>
 
           {/* Busca no Mural */}
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar pedido..."
-              className="w-full h-10 rounded-xl border border-white/10 bg-secondary/40 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+              className="motion-physical w-full min-h-[48px] sm:min-h-[40px] rounded-xl border border-border bg-surface-elevated pl-10 pr-3 text-sm sm:text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-ring/40"
             />
           </div>
         </div>
 
-        {/* Feed de Pedidos em Bento Grid */}
+        {/* Feed de Pedidos */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
-            <div className="h-10 w-10 animate-spin rounded-full border-3 border-amber-500 border-t-transparent mb-3" />
+            <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary border-t-transparent mb-3" />
             <p className="text-xs text-muted-foreground">Carregando pedidos da comunidade...</p>
           </div>
         ) : filteredRequests.length === 0 ? (
-          <div className="rounded-3xl border border-white/10 bg-zinc-900/40 p-12 text-center max-w-md mx-auto">
-            <Sparkles className="h-12 w-12 text-amber-400/50 mx-auto mb-3" />
-            <h3 className="text-base font-bold text-foreground">Nenhum pedido encontrado</h3>
-            <p className="text-xs text-muted-foreground mt-1 mb-6">
+          <div className="rounded-2xl border border-border bg-surface-raised p-8 sm:p-10 text-center max-w-md mx-auto shadow-card">
+            <Sparkles className="h-10 w-10 text-primary mx-auto mb-3" />
+            <h3 className="font-display text-lg font-extrabold text-foreground">Nenhum pedido encontrado</h3>
+            <p className="text-sm text-muted-foreground mt-1.5 mb-6">
               Que tal ser o primeiro a pedir um desenho retrô que você sente falta?
             </p>
             <button
               onClick={handleOpenCreateModal}
-              className="h-11 px-5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-all"
+              className="btn-physical min-h-[48px] w-full sm:w-auto px-6 rounded-2xl bg-primary text-primary-foreground text-sm font-extrabold shadow-card hover:brightness-105 cursor-pointer"
             >
               Fazer Pedido Agora
             </button>
