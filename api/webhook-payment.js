@@ -1,21 +1,17 @@
 /**
- * Webhook Serverless Seguro para Pagamentos (Asaas / Mercado Pago / Stripe)
- * 
- * Regra de Segurança: saas-security-audit
- * - Validação estrita do header de assinatura/token ANTES de processar o corpo (Fail-Closed).
- * - Comparação criptográfica segura contra Timing Attacks (crypto.timingSafeEqual).
- * - Proteção contra repetição e Idempotência via checagem de paymentId.
- * - Zero vazamento de stack traces em produção.
+ * Serverless Function: POST /api/webhook-payment
+ * Webhook seguro do Asaas para confirmação automática do Plano Vitalício (R$ 29,90).
+ *
+ * Segurança:
+ * - Validação estrita do header `asaas-access-token` contra `process.env.ASAAS_WEBHOOK_TOKEN`
+ *   usando `crypto.timingSafeEqual` ANTES de processar o body (Fail-Closed).
+ * - Processa apenas eventos `PAYMENT_RECEIVED` e `PAYMENT_CONFIRMED`.
+ * - Transação idempotente no Firestore: se já estiver PAID/CONFIRMED, retorna 200 OK sem duplicar.
  */
 
 import crypto from "crypto";
+import { getAdminDb, FieldValue } from "./_lib/firebaseAdmin.js";
 
-// Chave secreta do Webhook (configurada nas variáveis de ambiente da Vercel)
-const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || process.env.ASAAS_WEBHOOK_TOKEN;
-
-/**
- * Comparação timing-safe para evitar ataques de temporização
- */
 function isTimingSafeMatch(receivedHeader, expectedSecret) {
   if (!receivedHeader || !expectedSecret) return false;
   try {
@@ -31,86 +27,113 @@ function isTimingSafeMatch(receivedHeader, expectedSecret) {
 }
 
 export default async function handler(req, res) {
-  // Apenas aceita método POST
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Método não permitido" });
   }
 
-  // 1. PILAR DE SEGURANÇA: Validação de Header Antes de Ler/Processar o Body (Fail-Closed)
-  const tokenHeader =
-    req.headers["asaas-access-token"] ||
-    req.headers["x-webhook-token"] ||
-    req.headers["x-signature"];
+  // 1. Validação Fail-Closed do token do Asaas ANTES de ler/processar o body
+  const webhookSecret = process.env.ASAAS_WEBHOOK_TOKEN;
+  const tokenHeader = req.headers["asaas-access-token"];
 
-  if (!WEBHOOK_SECRET) {
-    console.error("[SEGURANÇA] PAYMENT_WEBHOOK_SECRET não configurado no servidor.");
+  if (!webhookSecret) {
+    console.error("[WEBHOOK-PAYMENT] ASAAS_WEBHOOK_TOKEN não configurado no servidor.");
     return res.status(500).json({ error: "Configuração de segurança pendente no servidor." });
   }
 
-  if (!tokenHeader || !isTimingSafeMatch(tokenHeader, WEBHOOK_SECRET)) {
-    console.warn("[SEGURANÇA] Tentativa de webhook rejeitada por token inválido ou ausente.");
-    return res.status(401).json({ error: "Acesso não autorizado: assinatura ou token inválido." });
+  if (!tokenHeader || !isTimingSafeMatch(tokenHeader, webhookSecret)) {
+    console.warn("[WEBHOOK-PAYMENT] Requisição rejeitada: asaas-access-token inválido ou ausente.");
+    return res.status(401).json({ error: "Acesso não autorizado." });
   }
 
   try {
-    const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
-
-    if (!payload) {
-      return res.status(400).json({ error: "Payload vazio ou inválido" });
+    const payload = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body;
+    if (!payload || typeof payload !== "object") {
+      return res.status(400).json({ error: "Payload inválido." });
     }
 
-    /**
-     * Extração dos dados do evento de pagamento
-     * Compatível com formato Asaas:
-     * - event: 'PAYMENT_RECEIVED' | 'PAYMENT_CONFIRMED'
-     * - payment.id: string
-     * - payment.externalReference: userId (UID do Firebase)
-     * - payment.value: number
-     */
-    const event = payload.event || payload.action || payload.type;
-    const payment = payload.payment || payload.data || payload;
-    const paymentId = payment.id || payment.paymentId || payload.id;
-    const userId = payment.externalReference || payment.metadata?.userId || payload.userId;
-    const planType = payment.metadata?.plan || payload.plan || "monthly"; // 'monthly' | 'annual'
+    const event = payload.event;
+    const isConfirmedEvent = event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED";
 
-    // Ignora eventos que não sejam de confirmação de pagamento
-    const isPaymentConfirmed =
-      event === "PAYMENT_RECEIVED" ||
-      event === "PAYMENT_CONFIRMED" ||
-      event === "payment.created" ||
-      event === "approved";
-
-    if (!isPaymentConfirmed) {
-      return res.status(200).json({ received: true, status: "evento_ignorado" });
+    if (!isConfirmedEvent) {
+      return res.status(200).json({ received: true, ignored: true, event: event || "unknown" });
     }
 
-    if (!paymentId || !userId) {
-      console.warn("[WEBHOOK] Notificação ignorada: paymentId ou userId ausente no payload.");
-      return res.status(400).json({ error: "paymentId e userId (externalReference) são obrigatórios" });
+    const payment = payload.payment || {};
+    const paymentId = payment.id;
+    const externalReferenceUid = payment.externalReference;
+
+    if (!paymentId) {
+      return res.status(400).json({ error: "payment.id ausente no payload." });
     }
 
-    // 2. PILAR DE SEGURANÇA: Idempotência (Garantir que o mesmo pagamento não seja creditado duas vezes)
-    // Em produção com Firebase Admin SDK ou chamada REST protegida:
-    const daysToAdd = planType === "annual" ? 365 : 30;
-    const expiresDate = new Date();
-    expiresDate.setDate(expiresDate.getDate() + daysToAdd);
+    const db = getAdminDb();
+    const paymentRef = db.collection("payments").doc(paymentId);
 
-    console.log(`[PAGAMENTO APROVADO] Usuário: ${userId} | Plano: ${planType} | Expira em: ${expiresDate.toISOString()}`);
+    const txResult = await db.runTransaction(async (transaction) => {
+      const paymentSnap = await transaction.get(paymentRef);
+      const existingPayment = paymentSnap.exists ? paymentSnap.data() || {} : null;
 
-    // Retorna resposta de sucesso 200 para confirmar o recebimento do webhook
+      // Idempotência: se já foi confirmado/pago, não duplica ação
+      if (
+        existingPayment &&
+        (existingPayment.status === "PAID" || existingPayment.status === "CONFIRMED")
+      ) {
+        return { alreadyProcessed: true, uid: existingPayment.uid || externalReferenceUid || null };
+      }
+
+      const targetUid = existingPayment?.uid || externalReferenceUid;
+      if (!targetUid) {
+        throw new Error("UID do usuário (externalReference) não encontrado para este pagamento.");
+      }
+
+      const userRef = db.collection("users").doc(targetUid);
+      const nowIso = new Date().toISOString();
+
+      transaction.set(
+        paymentRef,
+        {
+          uid: targetUid,
+          asaasPaymentId: paymentId,
+          plan: "lifetime",
+          value: typeof payment.value === "number" ? payment.value : 29.9,
+          status: "PAID",
+          asaasEvent: event,
+          paidAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      transaction.set(
+        userRef,
+        {
+          plan: "lifetime",
+          isVip: true,
+          vipExpiresAt: null,
+          paymentStatus: "ativo",
+          planName: "Vitalício (R$ 29,90)",
+          planActivatedAt: nowIso,
+          lifetimePurchasedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      return { alreadyProcessed: false, uid: targetUid };
+    });
+
+    console.log(
+      `[WEBHOOK-PAYMENT] ${txResult.alreadyProcessed ? "Idempotente (já pago)" : "Vitalício ativado"} | paymentId=${paymentId} | uid=${txResult.uid}`
+    );
+
     return res.status(200).json({
       received: true,
-      idempotencyKey: paymentId,
-      userId,
-      plan: planType,
-      vipExpiresAt: expiresDate.toISOString(),
-      status: "VIP Ativado com Sucesso",
+      paymentId,
+      status: "PAID",
+      alreadyProcessed: txResult.alreadyProcessed,
     });
   } catch (error) {
-    console.error("[WEBHOOK ERROR] Erro ao processar webhook:", error.message);
-    // Não expor stack trace em produção
-    return res.status(500).json({ error: "Erro interno ao processar notificação de pagamento" });
+    console.error("[WEBHOOK-PAYMENT ERROR]:", error?.message || error);
+    return res.status(500).json({ error: "Erro interno ao processar webhook de pagamento." });
   }
 }
-

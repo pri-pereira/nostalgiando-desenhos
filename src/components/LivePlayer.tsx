@@ -8,9 +8,15 @@ import {
   Crown,
   Tv,
   Loader2,
+  Clock,
+  Lock,
+  LogIn,
+  Sparkles,
 } from "lucide-react";
 import type { LiveChannel } from "@/lib/liveChannels";
 import { isMixedContentUrl } from "@/components/ResilientVideoPlayer";
+import { useFreeWatchTimer } from "@/hooks/useFreeWatchTimer";
+import { FreeLimitModal } from "@/components/vip/FreeLimitModal";
 
 type SignalStatus = "connecting" | "live" | "error" | "mixed-content";
 
@@ -32,8 +38,35 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
   const [errorDetail, setErrorDetail] = useState<string>("");
   const [reloadNonce, setReloadNonce] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
+  const [isLimitModalOpen, setIsLimitModalOpen] = useState(false);
 
-  const isLocked = channel.isVipOnly && !hasVipAccess;
+  const {
+    requiresLogin,
+    hasUnlimitedAccess,
+    isLimitReached,
+    formattedRemaining,
+  } = useFreeWatchTimer({
+    isPlaying: !isLimitModalOpen && Boolean(channel.streamUrl),
+    onLimitReached: () => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      setIsLimitModalOpen(true);
+    },
+  });
+
+  useEffect(() => {
+    if (isLimitReached) {
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      setIsLimitModalOpen(true);
+    } else if (hasUnlimitedAccess) {
+      setIsLimitModalOpen(false);
+    }
+  }, [isLimitReached, hasUnlimitedAccess]);
+
+  const isLocked = requiresLogin || isLimitReached || (channel.isVipOnly && !hasVipAccess && !hasUnlimitedAccess);
   const mixedContent = !isLocked && isMixedContentUrl(channel.streamUrl);
 
   const handleReconnect = useCallback(() => {
@@ -190,6 +223,12 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
               </>
             )}
           </span>
+          {!hasUnlimitedAccess && !requiresLogin && !isLimitReached && formattedRemaining && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md border border-amber-500/35 px-3 py-1 text-[11px] font-bold text-amber-300 shadow-lg">
+              <Clock className="h-3 w-3 text-amber-400" />
+              Tempo grátis restante: {formattedRemaining}
+            </span>
+          )}
         </div>
 
         {!isLocked && (
@@ -205,8 +244,52 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
         )}
       </div>
 
-      {/* Paywall VIP */}
-      {isLocked ? (
+      {/* Paywall: Login obrigatório / Limite 30 min / Canal exclusivo */}
+      {requiresLogin ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900/95 to-amber-950/30 p-6 text-center">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shadow-lg">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white mb-1">
+            Faça login para assistir grátis
+          </h3>
+          <p className="text-xs sm:text-sm text-zinc-300 max-w-md mb-5">
+            Entre na sua conta para liberar <strong className="text-amber-300">30 minutos grátis</strong> nos canais ao vivo e em todo o catálogo.
+          </p>
+          <Link
+            to="/login"
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-6 py-3 text-sm font-black text-black shadow-lg transition-all"
+          >
+            <LogIn className="h-4 w-4" />
+            Entrar / Criar Conta Grátis
+          </Link>
+        </div>
+      ) : isLimitReached ? (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900/95 to-amber-950/30 p-6 text-center">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shadow-lg">
+            <Clock className="h-7 w-7" />
+          </div>
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white mb-1">
+            Seus 30 minutos grátis terminaram
+          </h3>
+          <p className="text-xs sm:text-sm text-zinc-300 max-w-md mb-5">
+            Assine o <strong className="text-amber-300">Plano Vitalício por R$ 29,90</strong> (pagamento único no Pix) para assistir aos canais ao vivo sem limites para sempre.
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsLimitModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-6 py-3 text-sm font-black text-black shadow-lg transition-all cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" />
+            Assinar Vitalício — R$ 29,90 no Pix
+          </button>
+          <FreeLimitModal
+            isOpen={isLimitModalOpen && !hasUnlimitedAccess}
+            onClose={() => setIsLimitModalOpen(false)}
+            onUnlocked={() => setIsLimitModalOpen(false)}
+          />
+        </div>
+      ) : isLocked ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900/95 to-amber-950/30 p-6 text-center">
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shadow-lg">
             <Crown className="h-7 w-7" />

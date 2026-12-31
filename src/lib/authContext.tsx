@@ -1,6 +1,9 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
 import {
   auth,
+  db,
+  doc,
+  onSnapshot,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -10,16 +13,15 @@ import {
 } from "./firebase";
 import {
   createUserProfile,
-  updateUserLastLogin,
   ensureUserProfile,
-  ADMIN_EMAIL,
-  ADMIN_EMAILS,
   isAdminEmail,
   checkIsAdmin,
   isVipActive,
   saveAdminTotpSecret,
   getAdminTotpSecret,
   resetAdminTotpSecret,
+  USERS_COLLECTION,
+  FREE_LIMIT_SECONDS,
   type UserProfile,
 } from "./users";
 import { verifyTotpCode } from "./totp";
@@ -135,6 +137,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => unsubscribe();
   }, []);
+
+  // Listener em tempo real do perfil do usuário no Firestore
+  // Detecta instantaneamente quando o webhook do Asaas promove a conta para Vitalício
+  useEffect(() => {
+    if (!user?.uid || !db) return;
+
+    const userDocRef = doc(db, USERS_COLLECTION, user.uid);
+    const unsubProfile = onSnapshot(
+      userDocRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const isMaster = isAdmin || data.role === "admin" || isAdminEmail(user.email);
+        const normalizedPlan: "free" | "lifetime" | "admin" = isMaster
+          ? "admin"
+          : data.plan === "lifetime" || data.isVip === true
+            ? "lifetime"
+            : "free";
+
+        const liveProfile: UserProfile = {
+          uid: user.uid,
+          email: (data.email || user.email || "").trim().toLowerCase(),
+          name: data.name || user.email?.split("@")[0] || "Usuário",
+          whatsapp: data.whatsapp || undefined,
+          role: isMaster ? "admin" : "user",
+          paymentStatus: (isMaster ? "ativo" : data.paymentStatus || "pendente") as
+            | "ativo"
+            | "pendente"
+            | "cancelado",
+          planName: isMaster
+            ? "Admin Master"
+            : normalizedPlan === "lifetime"
+              ? "Vitalício (R$ 29,90)"
+              : "Free (30 min)",
+          planActivatedAt: data.planActivatedAt || undefined,
+          isVip: isMaster ? true : normalizedPlan === "lifetime",
+          plan: normalizedPlan,
+          vipExpiresAt: null,
+          freeWatchSecondsUsed:
+            typeof data.freeWatchSecondsUsed === "number" ? data.freeWatchSecondsUsed : 0,
+          freeLimitSeconds:
+            typeof data.freeLimitSeconds === "number" ? data.freeLimitSeconds : FREE_LIMIT_SECONDS,
+          lifetimePurchasedAt: data.lifetimePurchasedAt || undefined,
+          createdAt: data.createdAt || new Date().toISOString(),
+          lastLogin: data.lastLogin || new Date().toISOString(),
+          status: (data.status as "ativo" | "inativo") || "ativo",
+        };
+
+        setProfile(liveProfile);
+        setIsVip(isMaster || isVipActive(liveProfile));
+      },
+      (err) => {
+        console.warn("Aviso no listener do perfil:", err);
+      }
+    );
+
+    return () => unsubProfile();
+  }, [user?.uid, user?.email, isAdmin]);
 
   const login = async (email: string, password: string) => {
     if (!auth) throw new Error("Firebase Auth não inicializado");

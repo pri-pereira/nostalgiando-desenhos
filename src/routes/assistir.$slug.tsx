@@ -34,6 +34,8 @@ import { StarRating } from "@/components/StarRating";
 import { CommentsSection } from "@/components/CommentsSection";
 import { TvCastModal } from "@/components/TvCastModal";
 import { ResilientVideoPlayer } from "@/components/ResilientVideoPlayer";
+import { FreeLimitModal } from "@/components/vip/FreeLimitModal";
+import { useFreeWatchTimer } from "@/hooks/useFreeWatchTimer";
 import { useScreenCast } from "@/hooks/useScreenCast";
 import { getShow, getStaticShow, getCachedShows, getAllShows, type Episode, type Show } from "@/data/shows";
 import { useAuth } from "@/lib/authContext";
@@ -242,42 +244,8 @@ function Watch() {
     }
   }, [show?.slug, user?.uid]);
 
-  // Paywall: 40 segundos para usuários não logados
-  const [showPaywall, setShowPaywall] = useState(false);
-  const paywallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  // Inicia o timer de 40s quando o episódio muda (se não estiver logado)
-  const startPaywallTimer = useCallback(() => {
-    if (user) return; // Logado = sem paywall
-    setShowPaywall(false);
-    if (paywallTimerRef.current) clearTimeout(paywallTimerRef.current);
-    paywallTimerRef.current = setTimeout(() => {
-      setShowPaywall(true);
-      // Pausar o vídeo nativo se existir
-      if (videoRef.current) {
-        videoRef.current.pause();
-      }
-    }, 40000); // 40 segundos
-  }, [user]);
-
-  // Reset paywall quando episódio muda
-  useEffect(() => {
-    startPaywallTimer();
-    return () => {
-      if (paywallTimerRef.current) clearTimeout(paywallTimerRef.current);
-    };
-  }, [current, startPaywallTimer]);
-
-  // Se o usuário faz login enquanto assiste, remover paywall
-  useEffect(() => {
-    if (user && showPaywall) {
-      setShowPaywall(false);
-      if (videoRef.current) {
-        videoRef.current.play();
-      }
-    }
-  }, [user]);
+  const [isLimitModalOpen, setIsLimitModalOpen] = useState(false);
 
   // Estado para episódios dinâmicos (Internet Archive)
   const [dynamicEpisodes, setDynamicEpisodes] = useState<any[]>([]);
@@ -423,6 +391,33 @@ function Watch() {
     duration: "--:--",
     videoUrl: ""
   }));
+
+  const {
+    requiresLogin,
+    hasUnlimitedAccess,
+    isLimitReached,
+    formattedRemaining,
+  } = useFreeWatchTimer({
+    isPlaying: Boolean(user && !isLoading && episode?.videoUrl && !isLimitModalOpen),
+    onLimitReached: () => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      setIsLimitModalOpen(true);
+    },
+  });
+
+  // Se o limite já estiver esgotado ao carregar ou durante a reprodução, pausa o vídeo e abre o modal
+  useEffect(() => {
+    if (isLimitReached) {
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      setIsLimitModalOpen(true);
+    } else if (hasUnlimitedAccess) {
+      setIsLimitModalOpen(false);
+    }
+  }, [isLimitReached, hasUnlimitedAccess]);
 
   // Detecção de formato direto de vídeo (para reprodução nativa e espelhamento)
   const isDirectVideo = useMemo(() => {
@@ -867,6 +862,47 @@ function Watch() {
                   <Tv className="h-12 w-12 mb-4 opacity-50" />
                   <p>Nenhum episódio encontrado para este título.</p>
                 </div>
+              ) : requiresLogin ? (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 backdrop-blur-md p-6 text-center">
+                  <div className="max-w-md">
+                    <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                      <Lock className="h-7 w-7" />
+                    </div>
+                    <h3 className="font-display text-lg sm:text-2xl font-bold text-foreground mb-2">
+                      Faça login para assistir grátis
+                    </h3>
+                    <p className="text-xs sm:text-sm text-muted-foreground mb-5 leading-relaxed">
+                      O Plano Free libera <strong className="text-amber-300">30 minutos grátis</strong> com sua conta para você assistir a qualquer desenho, filme ou canal ao vivo.
+                    </p>
+                    <Link
+                      to="/login"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-zinc-950 font-black text-sm shadow-lg hover:brightness-110 transition-all"
+                    >
+                      <LogIn className="h-4 w-4" /> Entrar / Criar Conta Grátis
+                    </Link>
+                  </div>
+                </div>
+              ) : isLimitReached ? (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 backdrop-blur-md p-6 text-center">
+                  <div className="max-w-md">
+                    <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                      <Clock className="h-7 w-7" />
+                    </div>
+                    <h3 className="font-display text-lg sm:text-2xl font-bold text-foreground mb-2">
+                      Seus 30 minutos grátis terminaram
+                    </h3>
+                    <p className="text-xs sm:text-sm text-muted-foreground mb-5 leading-relaxed">
+                      Desbloqueie o <strong className="text-amber-300">Plano Vitalício por R$ 29,90</strong> (pagamento único no Pix) e assista sem limites para sempre.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsLimitModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-zinc-950 font-black text-sm shadow-lg hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      <Sparkles className="h-4 w-4" /> Assinar Vitalício — R$ 29,90 no Pix
+                    </button>
+                  </div>
+                </div>
               ) : episode.videoUrl ? (
                 <>
                   <ResilientVideoPlayer
@@ -883,6 +919,14 @@ function Watch() {
                     onEnded={handleVideoEnded}
                     onReportBrokenLink={() => setIsReportModalOpen(true)}
                   />
+
+                  {/* Indicador discreto de tempo grátis restante (apenas Plano Free) */}
+                  {!hasUnlimitedAccess && formattedRemaining && (
+                    <div className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md border border-amber-500/35 px-3 py-1.5 text-[11px] font-bold text-amber-300 shadow-lg">
+                      <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                      <span>Tempo grátis restante: {formattedRemaining}</span>
+                    </div>
+                  )}
 
                   {/* Botão Flutuante de Espelhar na TV no Player com Alto Destaque */}
                   <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
@@ -942,22 +986,15 @@ function Watch() {
                     </div>
                   )}
 
-                  {showPaywall && (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/85 backdrop-blur-md animate-in fade-in duration-500 overflow-y-auto">
-                      <div className="max-w-md text-center p-4 sm:p-6 my-auto">
-                        <div className="mx-auto mb-3 sm:mb-5 grid h-12 w-12 sm:h-20 sm:w-20 place-items-center rounded-full bg-gradient-to-br from-primary/20 to-amber-600/20 border border-primary/30 shadow-[0_0_40px_rgba(217,119,6,0.2)]">
-                          <Lock className="h-6 w-6 sm:h-9 sm:w-9 text-primary" />
-                        </div>
-                        <h3 className="font-display text-lg sm:text-2xl font-bold text-foreground mb-1.5 sm:mb-2">Gostou do que viu?</h3>
-                        <p className="text-xs sm:text-sm text-muted-foreground mb-4 sm:mb-6 leading-relaxed max-w-[280px] sm:max-w-none mx-auto">
-                          Faça login ou crie sua conta para continuar assistindo.
-                        </p>
-                        <Link to="/login" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3.5 rounded-full bg-gradient-to-r from-primary to-amber-600 text-primary-foreground font-bold text-xs sm:text-sm">
-                          <LogIn className="h-4 w-4" /> Entrar / Criar Conta
-                        </Link>
-                      </div>
-                    </div>
-                  )}
+                  {/* Modal de conversão ao atingir 30 minutos grátis */}
+                  <FreeLimitModal
+                    isOpen={isLimitModalOpen && !hasUnlimitedAccess}
+                    onClose={() => setIsLimitModalOpen(false)}
+                    onUnlocked={() => {
+                      setIsLimitModalOpen(false);
+                      videoRef.current?.play().catch(() => {});
+                    }}
+                  />
                 </>
               ) : (
                 <div className="relative h-full w-full select-none overflow-hidden bg-gradient-to-t from-black via-zinc-950 to-zinc-900 flex flex-col items-center justify-center p-6 text-center">

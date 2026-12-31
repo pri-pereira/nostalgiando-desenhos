@@ -37,8 +37,10 @@ service cloud.firestore {
 
     // Coleção de Perfis de Usuários
     // - Usuários autenticados podem ler seus próprios dados; Admins podem ler todos
-    // - Zero Trust: Usuário comum NUNCA pode alterar role, isAdmin, isVip, plan, vipExpiresAt, paymentStatus
-    // - Administradores têm acesso total de leitura e escrita
+    // - Zero Trust: Usuário comum NUNCA pode alterar role, isAdmin, isVip, plan, vipExpiresAt,
+    //   paymentStatus, planName, planActivatedAt, lifetimePurchasedAt, freeLimitSeconds ou asaasCustomerId
+    // - Usuário comum NUNCA pode zerar ou diminuir freeWatchSecondsUsed (apenas incrementar)
+    // - Apenas firebase-admin (webhook) e Admin Masters podem promover para lifetime
     match /users/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
       
@@ -47,7 +49,13 @@ service cloud.firestore {
           (!('role' in request.resource.data) || request.resource.data.role != 'admin') &&
           (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin != true) &&
           (!('isVip' in request.resource.data) || request.resource.data.isVip != true) &&
-          (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
+          (!('plan' in request.resource.data) || request.resource.data.plan == 'free') &&
+          (!('lifetimePurchasedAt' in request.resource.data)) &&
+          (!('freeWatchSecondsUsed' in request.resource.data) || (
+            request.resource.data.freeWatchSecondsUsed is number &&
+            request.resource.data.freeWatchSecondsUsed >= 0
+          )) &&
+          (!('freeLimitSeconds' in request.resource.data) || request.resource.data.freeLimitSeconds == 1800)
         )
       );
 
@@ -55,7 +63,30 @@ service cloud.firestore {
         isAdmin() || (
           request.auth.uid == userId &&
           !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['role', 'isAdmin', 'isVip', 'plan', 'vipExpiresAt', 'paymentStatus', 'planName', 'planActivatedAt'])
+            .hasAny([
+              'role',
+              'isAdmin',
+              'isVip',
+              'plan',
+              'vipExpiresAt',
+              'paymentStatus',
+              'planName',
+              'planActivatedAt',
+              'lifetimePurchasedAt',
+              'freeLimitSeconds',
+              'asaasCustomerId'
+            ]) &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['freeWatchSecondsUsed']) ||
+            (
+              request.resource.data.freeWatchSecondsUsed is number &&
+              request.resource.data.freeWatchSecondsUsed >= (
+                ('freeWatchSecondsUsed' in resource.data && resource.data.freeWatchSecondsUsed is number)
+                  ? resource.data.freeWatchSecondsUsed
+                  : 0
+              )
+            )
+          )
         )
       );
 
@@ -123,6 +154,14 @@ service cloud.firestore {
         request.resource.data.slug is string && 
         request.resource.data.episodeNumber is number;
       allow read, update, delete: if isAdmin();
+    }
+
+    // Coleção de Pagamentos Pix (Asaas)
+    // - Usuário só pode ler os próprios pagamentos; Admin pode ler todos
+    // - Criação, edição e exclusão bloqueadas no cliente (apenas firebase-admin no backend)
+    match /payments/{paymentId} {
+      allow read: if request.auth != null && (request.auth.uid == resource.data.uid || isAdmin());
+      allow create, update, delete: if false;
     }
 
     // Coleção de Registro de Pagamentos Processados (Idempotência de Webhook)

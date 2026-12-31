@@ -2617,34 +2617,34 @@ function AdminUsersTab({
     }
   };
 
-  const handleActivateVip = async (targetUser: UserProfile, days: number, plan: "monthly" | "annual") => {
+  const handleActivateLifetime = async (targetUser: UserProfile) => {
     setUpdatingUid(targetUser.uid);
     try {
-      await activateUserVip(targetUser.uid, days, plan);
-      toast.success(`VIP (${days} dias) ativado para ${targetUser.name}! 👑`);
+      await activateUserVip(targetUser.uid);
+      toast.success(`Plano Vitalício (R$ 29,90) ativado para ${targetUser.name}!`);
       onRefresh();
     } catch (err: any) {
-      toast.error("Erro ao ativar VIP: " + (err?.message || "Tente novamente"));
+      toast.error("Erro ao ativar Vitalício: " + (err?.message || "Tente novamente"));
     } finally {
       setUpdatingUid(null);
     }
   };
 
   const handleRevokeVip = async (targetUser: UserProfile) => {
-    if (!window.confirm(`Deseja revogar o status VIP de ${targetUser.name}?`)) return;
+    if (!window.confirm(`Deseja alterar ${targetUser.name} de volta para o Plano Free (30 min)?`)) return;
     setUpdatingUid(targetUser.uid);
     try {
       await revokeUserVip(targetUser.uid);
-      toast.success(`VIP revogado para ${targetUser.name}.`);
+      toast.success(`${targetUser.name} alterado para o Plano Free (30 min).`);
       onRefresh();
     } catch (err: any) {
-      toast.error("Erro ao revogar VIP: " + (err?.message || "Tente novamente"));
+      toast.error("Erro ao alterar plano: " + (err?.message || "Tente novamente"));
     } finally {
       setUpdatingUid(null);
     }
   };
 
-  const paymentBadge = (status: UserProfile["paymentStatus"], role: string, email: string, isVip?: boolean, vipExpiresAt?: string) => {
+  const paymentBadge = (_status: UserProfile["paymentStatus"], role: string, email: string, isVip?: boolean, plan?: UserProfile["plan"]) => {
     if (role === "admin" || isAdminEmail(email)) {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-orange-500/15 text-orange-400 border border-orange-500/30">
@@ -2652,40 +2652,18 @@ function AdminUsersTab({
         </span>
       );
     }
-    if (isVip) {
+    if (isVip || plan === "lifetime") {
       return (
-        <div className="inline-flex flex-col items-center">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm">
-            <Crown className="h-3 w-3" /> VIP Ativo
-          </span>
-          {vipExpiresAt && (
-            <span className="text-[10px] text-muted-foreground mt-0.5">
-              Até {new Date(vipExpiresAt).toLocaleDateString("pt-BR")}
-            </span>
-          )}
-        </div>
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm">
+          <Crown className="h-3.5 w-3.5" /> Vitalício (R$ 29,90)
+        </span>
       );
     }
-    switch (status) {
-      case "ativo":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <BadgeCheck className="h-3.5 w-3.5" /> Ativo
-          </span>
-        );
-      case "cancelado":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-red-500/15 text-red-400 border border-red-500/30">
-            <XCircle className="h-3.5 w-3.5" /> Cancelado
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-500/15 text-yellow-400 border border-yellow-500/30">
-            <Hourglass className="h-3.5 w-3.5" /> Pendente
-          </span>
-        );
-    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-zinc-500/15 text-zinc-300 border border-white/15">
+        <Hourglass className="h-3.5 w-3.5" /> Free (30 min)
+      </span>
+    );
   };
 
   const tabDef: { id: typeof filterTab; label: string; count: number; color: string }[] = [
@@ -2905,9 +2883,9 @@ function AdminUsersTab({
                         </div>
                       </td>
 
-                      {/* Badge Assinatura / VIP */}
+                      {/* Badge Assinatura / Plano */}
                       <td className="px-4 py-4 text-center">
-                        {paymentBadge(u.paymentStatus, u.role, u.email, u.isVip, u.vipExpiresAt)}
+                        {paymentBadge(u.paymentStatus, u.role, u.email, u.isVip, u.plan)}
                       </td>
 
                       {/* Ações */}
@@ -2919,49 +2897,29 @@ function AdminUsersTab({
                             </span>
                           ) : isAdminUser ? (
                             <span className="text-[11px] font-semibold text-orange-400/60 px-2 py-1">
-                              Admin
+                              Admin Master
                             </span>
                           ) : (
                             <>
-                              {/* Botões de Ação VIP */}
-                              {!u.isVip ? (
-                                <>
-                                  <button
-                                    onClick={() => handleActivateVip(u, 30, "monthly")}
-                                    disabled={updatingUid === u.uid}
-                                    className="text-[10px] px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 font-bold transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1"
-                                    title="Ativar VIP por 30 dias"
-                                  >
-                                    <Crown className="h-3 w-3" /> VIP 30d
-                                  </button>
-                                  <button
-                                    onClick={() => handleActivateVip(u, 365, "annual")}
-                                    disabled={updatingUid === u.uid}
-                                    className="text-[10px] px-2 py-1 rounded-lg border border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 font-black transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1"
-                                    title="Ativar VIP Anual (1 ano)"
-                                  >
-                                    <Crown className="h-3 w-3" /> 1 Ano
-                                  </button>
-                                </>
+                              {/* Botões de Ação do Plano */}
+                              {!(u.isVip || u.plan === "lifetime") ? (
+                                <button
+                                  onClick={() => handleActivateLifetime(u)}
+                                  disabled={updatingUid === u.uid}
+                                  className="text-[10px] px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 font-black transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                                  title="Promover para Plano Vitalício (R$ 29,90)"
+                                >
+                                  <Crown className="h-3 w-3" /> Ativar Vitalício
+                                </button>
                               ) : (
-                                <>
-                                  <button
-                                    onClick={() => handleActivateVip(u, 30, "monthly")}
-                                    disabled={updatingUid === u.uid}
-                                    className="text-[10px] px-2 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 font-bold transition-all cursor-pointer disabled:opacity-50"
-                                    title="Estender VIP por mais 30 dias"
-                                  >
-                                    +30d
-                                  </button>
-                                  <button
-                                    onClick={() => handleRevokeVip(u)}
-                                    disabled={updatingUid === u.uid}
-                                    className="text-[10px] px-2 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 font-bold transition-all cursor-pointer disabled:opacity-50"
-                                    title="Revogar status VIP"
-                                  >
-                                    Revogar VIP
-                                  </button>
-                                </>
+                                <button
+                                  onClick={() => handleRevokeVip(u)}
+                                  disabled={updatingUid === u.uid}
+                                  className="text-[10px] px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 font-bold transition-all cursor-pointer disabled:opacity-50"
+                                  title="Rebaixar para Plano Free (30 min)"
+                                >
+                                  Voltar p/ Free
+                                </button>
                               )}
 
                               {/* Desativar / Ativar conta */}

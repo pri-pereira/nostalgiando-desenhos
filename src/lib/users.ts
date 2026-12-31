@@ -1,5 +1,7 @@
 import { db, collection, getDocs, doc, setDoc, getDoc, updateDoc, deleteDoc } from "./firebase";
 
+export const FREE_LIMIT_SECONDS = 1800; // 30 minutos
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -10,8 +12,11 @@ export interface UserProfile {
   planName?: string;
   planActivatedAt?: string;
   isVip?: boolean;
-  plan?: "free" | "monthly" | "annual" | "admin";
-  vipExpiresAt?: string;
+  plan?: "free" | "lifetime" | "admin";
+  vipExpiresAt?: string | null;
+  freeWatchSecondsUsed?: number;
+  freeLimitSeconds?: number;
+  lifetimePurchasedAt?: any;
   createdAt: string;
   lastLogin: string;
   status: "ativo" | "inativo";
@@ -40,11 +45,12 @@ export function isAdminEmail(email: string | null | undefined): boolean {
 }
 
 /**
- * Verifica com segurança se o perfil possui status VIP ativo (ou se é Administrador)
+ * Verifica com segurança se o perfil possui acesso Vitalício/VIP ativo (ou se é Administrador)
  */
 export function isVipActive(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
   if (user.role === "admin") return true;
+  if (user.plan === "lifetime") return true;
   if (user.isVip !== true) return false;
   if (!user.vipExpiresAt) return true;
   return new Date(user.vipExpiresAt).getTime() > Date.now();
@@ -115,13 +121,15 @@ export async function createUserProfile(
     email: email.trim().toLowerCase(),
     name,
     role: isMasterAdmin ? "admin" : "user",
-    // Admins têm plano ativo automaticamente; novos usuários ficam pendentes
+    // Admins têm acesso ilimitado automaticamente; novos usuários entram no Plano Free (30 min)
     paymentStatus: isMasterAdmin ? "ativo" : "pendente",
-    planName: isMasterAdmin ? "Admin" : undefined,
+    planName: isMasterAdmin ? "Admin Master" : "Free (30 min)",
     planActivatedAt: isMasterAdmin ? new Date().toISOString() : undefined,
     isVip: isMasterAdmin,
     plan: isMasterAdmin ? "admin" : "free",
-    vipExpiresAt: undefined,
+    vipExpiresAt: null,
+    freeWatchSecondsUsed: 0,
+    freeLimitSeconds: FREE_LIMIT_SECONDS,
     createdAt: new Date().toISOString(),
     lastLogin: new Date().toISOString(),
     status: "ativo",
@@ -164,32 +172,29 @@ export async function ensureUserProfile(
       }
       if (isMasterAdmin && data.role !== "admin") {
         updatedFields.role = "admin";
-      } else if (!isMasterAdmin && data.role !== "user") {
-        // Zero Trust: Bloqueia qualquer usuário comum que tente ter role de admin
-        updatedFields.role = "user";
       }
       if (!data.status) {
         updatedFields.status = "ativo";
       }
       // Garantir que admins sempre tenham paymentStatus=ativo e isVip=true
-      if (isMasterAdmin && data.paymentStatus !== "ativo") {
+      if (isMasterAdmin && (data.paymentStatus !== "ativo" || !data.isVip || data.plan !== "admin")) {
         updatedFields.paymentStatus = "ativo";
-        updatedFields.planName = "Admin";
+        updatedFields.planName = "Admin Master";
         updatedFields.isVip = true;
         updatedFields.plan = "admin";
+        updatedFields.vipExpiresAt = null;
         if (!data.planActivatedAt) {
           updatedFields.planActivatedAt = new Date().toISOString();
         }
-      } else if (isMasterAdmin && !data.isVip) {
-        updatedFields.isVip = true;
-        updatedFields.plan = "admin";
-      }
-      // Inicializar paymentStatus se não existir
-      if (!data.paymentStatus) {
-        updatedFields.paymentStatus = isMasterAdmin ? "ativo" : "pendente";
       }
 
       await updateDoc(userDocRef, updatedFields);
+
+      const normalizedPlan: "free" | "lifetime" | "admin" = isMasterAdmin
+        ? "admin"
+        : data.plan === "lifetime" || data.isVip === true
+          ? "lifetime"
+          : "free";
 
       return {
         uid,
@@ -198,11 +203,14 @@ export async function ensureUserProfile(
         whatsapp: data.whatsapp || undefined,
         role: isMasterAdmin ? "admin" : "user",
         paymentStatus: (isMasterAdmin ? "ativo" : (data.paymentStatus || "pendente")) as "ativo" | "pendente" | "cancelado",
-        planName: isMasterAdmin ? "Admin" : data.planName,
+        planName: isMasterAdmin ? "Admin Master" : normalizedPlan === "lifetime" ? "Vitalício (R$ 29,90)" : "Free (30 min)",
         planActivatedAt: isMasterAdmin ? (data.planActivatedAt || new Date().toISOString()) : data.planActivatedAt,
-        isVip: isMasterAdmin ? true : Boolean(data.isVip),
-        plan: isMasterAdmin ? "admin" : (data.plan || "free"),
-        vipExpiresAt: data.vipExpiresAt || undefined,
+        isVip: isMasterAdmin ? true : normalizedPlan === "lifetime",
+        plan: normalizedPlan,
+        vipExpiresAt: null,
+        freeWatchSecondsUsed: typeof data.freeWatchSecondsUsed === "number" ? data.freeWatchSecondsUsed : 0,
+        freeLimitSeconds: typeof data.freeLimitSeconds === "number" ? data.freeLimitSeconds : FREE_LIMIT_SECONDS,
+        lifetimePurchasedAt: data.lifetimePurchasedAt || undefined,
         createdAt: data.createdAt || new Date().toISOString(),
         lastLogin: new Date().toISOString(),
         status: (data.status as "ativo" | "inativo") || "ativo",
@@ -292,41 +300,45 @@ export async function toggleUserStatus(uid: string, status: "ativo" | "inativo")
 }
 
 /**
- * Ativa ou renova o status VIP de um usuário (Função Administrativa / Webhook)
+ * Persiste o tempo assistido do Plano Free no Firestore (sempre monotonicamente crescente)
  */
-export async function activateUserVip(
-  uid: string,
-  days: number,
-  plan: "monthly" | "annual" | "admin" = "monthly"
-): Promise<void> {
+export async function updateFreeWatchSeconds(uid: string, totalSecondsUsed: number): Promise<void> {
+  if (!db || !uid) return;
+  const safeSeconds = Math.max(0, Math.floor(totalSecondsUsed));
+  try {
+    await updateDoc(doc(db, USERS_COLLECTION, uid), {
+      freeWatchSecondsUsed: safeSeconds,
+    });
+  } catch (err) {
+    console.warn("Aviso ao salvar tempo grátis consumido:", err);
+  }
+}
+
+/**
+ * Ativa o Plano Vitalício (R$ 29,90) de um usuário (Função Administrativa)
+ */
+export async function activateUserVip(uid: string): Promise<void> {
   if (!db) return;
   try {
-    const expiresDate = new Date();
-    expiresDate.setDate(expiresDate.getDate() + days);
-    const vipExpiresAt = expiresDate.toISOString();
-
-    const planName =
-      plan === "annual" ? "VIP Anual - Mestre dos Clássicos" : plan === "admin" ? "Admin" : "VIP Mensal - Sábado Animado";
-
     const fields = {
       isVip: true,
-      plan,
-      vipExpiresAt,
+      plan: "lifetime",
+      vipExpiresAt: null,
       paymentStatus: "ativo",
-      planName,
+      planName: "Vitalício (R$ 29,90)",
       planActivatedAt: new Date().toISOString(),
     };
 
     const userRef = doc(db, USERS_COLLECTION, uid);
     await updateDoc(userRef, fields);
   } catch (err) {
-    console.error("Erro ao ativar status VIP do usuário:", err);
+    console.error("Erro ao ativar Plano Vitalício do usuário:", err);
     throw err;
   }
 }
 
 /**
- * Revoga o status VIP de um usuário (Função Administrativa)
+ * Revoga o Plano Vitalício e retorna o usuário para o Plano Free (30 min) (Função Administrativa)
  */
 export async function revokeUserVip(uid: string): Promise<void> {
   if (!db) return;
@@ -334,15 +346,15 @@ export async function revokeUserVip(uid: string): Promise<void> {
     const fields = {
       isVip: false,
       plan: "free",
-      vipExpiresAt: new Date().toISOString(),
-      paymentStatus: "cancelado",
-      planName: "Nostálgico Free",
+      vipExpiresAt: null,
+      paymentStatus: "pendente",
+      planName: "Free (30 min)",
     };
 
     const userRef = doc(db, USERS_COLLECTION, uid);
     await updateDoc(userRef, fields);
   } catch (err) {
-    console.error("Erro ao revogar VIP do usuário:", err);
+    console.error("Erro ao revogar Plano Vitalício do usuário:", err);
     throw err;
   }
 }
@@ -401,9 +413,11 @@ export async function getAllUsers(): Promise<UserProfile[]> {
         paymentStatus: (data.paymentStatus as "ativo" | "pendente" | "cancelado") || "pendente",
         planName: data.planName || undefined,
         planActivatedAt: data.planActivatedAt || undefined,
-        isVip: data.role === "admin" ? true : Boolean(data.isVip),
-        plan: (data.role === "admin" ? "admin" : data.plan || "free") as any,
-        vipExpiresAt: data.vipExpiresAt || undefined,
+        isVip: data.role === "admin" ? true : data.plan === "lifetime" || Boolean(data.isVip),
+        plan: (data.role === "admin" ? "admin" : data.plan === "lifetime" || data.isVip ? "lifetime" : "free") as "free" | "lifetime" | "admin",
+        vipExpiresAt: null,
+        freeWatchSecondsUsed: typeof data.freeWatchSecondsUsed === "number" ? data.freeWatchSecondsUsed : 0,
+        freeLimitSeconds: typeof data.freeLimitSeconds === "number" ? data.freeLimitSeconds : FREE_LIMIT_SECONDS,
         createdAt: data.createdAt || new Date().toISOString(),
         lastLogin: data.lastLogin || data.createdAt || new Date().toISOString(),
         status: (data.status as "ativo" | "inativo") || "ativo",
