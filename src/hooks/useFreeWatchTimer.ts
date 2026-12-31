@@ -75,8 +75,8 @@ export function useFreeWatchTimer({ isPlaying, onLimitReached }: UseFreeWatchTim
       secondsUsedRef.current = next;
       setSecondsUsed(next);
 
-      // Persiste no Firestore a cada 10 segundos ou imediatamente ao atingir o limite
-      if (next >= limitSeconds || next - lastFlushedRef.current >= 10) {
+      // Persiste no Firestore a cada 45 segundos (escala +100 usuários) ou imediatamente ao atingir o limite
+      if (next >= limitSeconds || next - lastFlushedRef.current >= 45) {
         lastFlushedRef.current = next;
         updateFreeWatchSeconds(user.uid, next).catch(() => {});
       }

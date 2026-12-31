@@ -13,6 +13,23 @@ import { getAdminDb, FieldValue, verifyFirebaseToken } from "./_lib/firebaseAdmi
 
 const LIFETIME_PRICE = 29.9;
 const LIFETIME_DESCRIPTION = "Nostalgiando Desenhos — Plano Vitalício (Acesso Ilimitado)";
+const PENDING_REUSE_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minuto
+const RATE_LIMIT_MAX_REQUESTS = 5;
+
+// Rate limit simples em memória por UID (proteção contra rajadas na mesma instância)
+const checkoutRateLimitMap = new Map();
+
+function isRateLimited(uid) {
+  const now = Date.now();
+  const entry = checkoutRateLimitMap.get(uid);
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    checkoutRateLimitMap.set(uid, { windowStart: now, count: 1 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > RATE_LIMIT_MAX_REQUESTS;
+}
 
 function sanitizeDigits(value) {
   return String(value || "").replace(/\D/g, "");
@@ -87,6 +104,13 @@ export default async function handler(req, res) {
     const uid = decodedToken.uid;
     const tokenEmail = (decodedToken.email || "").trim().toLowerCase();
 
+    // 1.1 Rate limit por UID contra criação abusiva de cobranças
+    if (isRateLimited(uid)) {
+      return res.status(429).json({
+        error: "Muitas tentativas em sequência. Aguarde 1 minuto e tente novamente.",
+      });
+    }
+
     // 2. Variáveis de ambiente do Asaas
     const asaasApiKey = process.env.ASAAS_API_KEY;
     const asaasApiUrl = process.env.ASAAS_API_URL || "https://api.asaas.com/v3";
@@ -115,6 +139,56 @@ export default async function handler(req, res) {
         error: "Sua conta já possui acesso Vitalício ilimitado.",
         alreadyLifetime: true,
       });
+    }
+
+    // 4.1 Reaproveitamento de cobrança PENDING recente (evita duplicação abusiva no Asaas)
+    try {
+      const pendingSnap = await db
+        .collection("payments")
+        .where("uid", "==", uid)
+        .where("status", "==", "PENDING")
+        .limit(5)
+        .get();
+
+      const nowMs = Date.now();
+      for (const docSnap of pendingSnap.docs) {
+        const pData = docSnap.data() || {};
+        const createdMs = pData.createdAt?.toMillis ? pData.createdAt.toMillis() : 0;
+        if (
+          pData.asaasPaymentId &&
+          pData.pixCopyPaste &&
+          createdMs > 0 &&
+          nowMs - createdMs < PENDING_REUSE_WINDOW_MS
+        ) {
+          let reusedQrImage = null;
+          try {
+            const existingQr = await asaasFetch(
+              asaasApiUrl,
+              asaasApiKey,
+              `/payments/${encodeURIComponent(pData.asaasPaymentId)}/pixQrCode`,
+              { method: "GET" }
+            );
+            if (existingQr?.encodedImage) {
+              reusedQrImage = existingQr.encodedImage.startsWith("data:")
+                ? existingQr.encodedImage
+                : `data:image/png;base64,${existingQr.encodedImage}`;
+            }
+          } catch {
+            // Se falhar ao recarregar a imagem, retorna ao menos o Copia e Cola
+          }
+
+          return res.status(200).json({
+            paymentId: pData.asaasPaymentId,
+            qrCodeImage: reusedQrImage,
+            pixCopyPaste: pData.pixCopyPaste,
+            expirationDate: pData.expirationDate || null,
+            value: LIFETIME_PRICE,
+            reused: true,
+          });
+        }
+      }
+    } catch (reuseErr) {
+      console.warn("[CHECKOUT-PIX] Aviso ao checar cobrança pendente:", reuseErr?.message);
     }
 
     const customerEmail = (userData.email || tokenEmail || "").trim().toLowerCase();
@@ -208,6 +282,7 @@ export default async function handler(req, res) {
       plan: "lifetime",
       value: LIFETIME_PRICE,
       status: "PENDING",
+      pixCopyPaste,
       expirationDate,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),

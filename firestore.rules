@@ -2,14 +2,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Função auxiliar para verificar se o usuário autenticado é um administrador autorizado
+    // Função auxiliar para verificar se o usuário autenticado é um Admin Master autorizado
     function isAdmin() {
       return request.auth != null && (
         (request.auth.token.keys().hasAny(['admin']) && request.auth.token.admin == true) ||
         request.auth.token.email in [
           'priscillasantosp24@gmail.com',
-          'juniordrones1981@gmail.com',
-          'alisson.moreira.dias.2005@gmail.com'
+          'juniordrones1981@gmail.com'
         ]
       );
     }
