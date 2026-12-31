@@ -11,13 +11,14 @@ import {
 } from "./firebase";
 import { normalizeSlug } from "./normalizeCatalog";
 
-export type LiveStreamType = "hls" | "embed" | "mp4";
+export type LiveStreamType = "hls" | "iframe";
 
 export interface LiveChannel {
   id: string;
   slug: string;
   name: string;
   logo: string;
+  logoUrl?: string;
   category: string;
   streamUrl: string;
   streamType: LiveStreamType;
@@ -28,36 +29,131 @@ export interface LiveChannel {
   updatedAt?: string;
 }
 
+export interface ParsedM3uChannel {
+  tempId: string;
+  name: string;
+  streamUrl: string;
+  logoUrl: string;
+  groupTitle: string;
+  suggestedCategory: string;
+  streamType: LiveStreamType;
+}
+
 export const LIVE_CHANNELS_COLLECTION = "live_channels";
 
 export const LIVE_CHANNEL_CATEGORIES = [
   "Todos",
   "Desenhos 24h",
-  "Animes",
+  "Animes 24h",
+  "Clássicos",
   "Tokusatsu",
-  "Clássicos TV",
   "Filmes Retrô",
 ] as const;
 
 let cachedActiveChannels: { data: LiveChannel[]; timestamp: number } | null = null;
 const LIVE_CACHE_TTL_MS = 2 * 60 * 1000;
 
+function normalizeStreamType(rawType: unknown): LiveStreamType {
+  if (rawType === "iframe" || rawType === "embed") return "iframe";
+  return "hls";
+}
+
 function mapDocToChannel(id: string, data: Record<string, any>): LiveChannel {
-  const rawType = data["streamType"];
+  const logoVal = data["logoUrl"] || data["logo"] || "";
   return {
     id,
     slug: data["slug"] || id,
     name: data["name"] || "Canal Retrô",
-    logo: data["logo"] || "",
+    logo: logoVal,
+    logoUrl: logoVal,
     category: data["category"] || "Desenhos 24h",
     streamUrl: data["streamUrl"] || "",
-    streamType: (["hls", "embed", "mp4"].includes(rawType) ? rawType : "hls") as LiveStreamType,
+    streamType: normalizeStreamType(data["streamType"]),
     isActive: data["isActive"] !== false,
     isVipOnly: Boolean(data["isVipOnly"]),
     order: typeof data["order"] === "number" ? data["order"] : 99,
     epgLabel: data["epgLabel"] || "",
     ...(data["updatedAt"] ? { updatedAt: data["updatedAt"] } : {}),
   };
+}
+
+/**
+ * Infere a categoria padrão do Nostalgiando a partir do nome ou group-title do .m3u
+ */
+function inferCategoryFromM3u(name: string, groupTitle: string): string {
+  const haystack = `${name} ${groupTitle}`.toLowerCase();
+  if (/\b(anime|animes|otaku|dragon ball|naruto|cavaleiros|one piece|yu-gi-oh|pokemon)\b/.test(haystack)) {
+    return "Animes 24h";
+  }
+  if (/\b(tokusatsu|jaspion|changeman|jiraiya|power rangers|ultraman)\b/.test(haystack)) {
+    return "Tokusatsu";
+  }
+  if (/\b(cl[aá]ssic|retr[oô]|anos 80|anos 90|hanna|tv globinho|bom dia|manchete|sbt)\b/.test(haystack)) {
+    return "Clássicos";
+  }
+  if (/\b(filme|filmes|cinema|movie)\b/.test(haystack)) {
+    return "Filmes Retrô";
+  }
+  return "Desenhos 24h";
+}
+
+/**
+ * Faz o parse de um texto/arquivo .M3U ou .M3U8 (compatível com Saimo TV, iptv-org, etc.)
+ */
+export function parseM3uPlaylist(content: string): ParsedM3uChannel[] {
+  const lines = content
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const results: ParsedM3uChannel[] = [];
+  let pendingMeta: { name: string; logoUrl: string; groupTitle: string } | null = null;
+
+  for (const line of lines) {
+    if (line.startsWith("#EXTINF")) {
+      const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+      const groupMatch = line.match(/group-title="([^"]*)"/i);
+      const commaIdx = line.lastIndexOf(",");
+      const rawName = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "";
+      const tvgNameMatch = line.match(/tvg-name="([^"]*)"/i);
+      const name = rawName || tvgNameMatch?.[1]?.trim() || "Canal sem nome";
+
+      pendingMeta = {
+        name,
+        logoUrl: logoMatch?.[1]?.trim() || "",
+        groupTitle: groupMatch?.[1]?.trim() || "",
+      };
+      continue;
+    }
+
+    if (line.startsWith("#")) {
+      continue;
+    }
+
+    if (/^https?:\/\//i.test(line)) {
+      const meta = pendingMeta || {
+        name: `Canal ${results.length + 1}`,
+        logoUrl: "",
+        groupTitle: "",
+      };
+      const lowerUrl = line.toLowerCase();
+      const isHls = lowerUrl.includes(".m3u8") || lowerUrl.includes("m3u8") || !lowerUrl.includes("embed");
+
+      results.push({
+        tempId: `${results.length}-${normalizeSlug(meta.name) || "ch"}`,
+        name: meta.name,
+        streamUrl: line,
+        logoUrl: meta.logoUrl,
+        groupTitle: meta.groupTitle,
+        suggestedCategory: inferCategoryFromM3u(meta.name, meta.groupTitle),
+        streamType: isHls ? "hls" : "iframe",
+      });
+      pendingMeta = null;
+    }
+  }
+
+  return results;
 }
 
 /**
@@ -76,7 +172,7 @@ export async function fetchActiveLiveChannels(forceRefresh = false): Promise<Liv
     const q = query(
       collection(db, LIVE_CHANNELS_COLLECTION),
       where("isActive", "==", true),
-      limit(50)
+      limit(100)
     );
     const snap = await getDocs(q);
     const list = snap.docs
@@ -98,7 +194,7 @@ export async function fetchAllLiveChannelsAdmin(): Promise<LiveChannel[]> {
   if (typeof window === "undefined" || !db) return [];
 
   try {
-    const q = query(collection(db, LIVE_CHANNELS_COLLECTION), limit(100));
+    const q = query(collection(db, LIVE_CHANNELS_COLLECTION), limit(200));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => mapDocToChannel(d.id, d.data()))
@@ -119,15 +215,17 @@ export async function saveLiveChannel(
 
   const slug = normalizeSlug(channel.slug || channel.name) || `canal-${Date.now()}`;
   const docId = channel.id || slug;
+  const cleanLogo = (channel.logoUrl || channel.logo || "").trim();
 
   const payload: LiveChannel = {
     id: docId,
     slug,
     name: channel.name.trim(),
-    logo: channel.logo.trim(),
+    logo: cleanLogo,
+    logoUrl: cleanLogo,
     category: channel.category.trim() || "Desenhos 24h",
     streamUrl: channel.streamUrl.trim(),
-    streamType: channel.streamType,
+    streamType: normalizeStreamType(channel.streamType),
     isActive: Boolean(channel.isActive),
     isVipOnly: Boolean(channel.isVipOnly),
     order: Number.isFinite(channel.order) ? channel.order : 0,
@@ -138,6 +236,47 @@ export async function saveLiveChannel(
   await setDoc(doc(db, LIVE_CHANNELS_COLLECTION, docId), payload, { merge: true });
   cachedActiveChannels = null;
   return payload;
+}
+
+/**
+ * Importa múltiplos canais em lote para o Firestore.
+ */
+export async function importLiveChannelsBatch(
+  items: Array<{
+    name: string;
+    streamUrl: string;
+    logoUrl?: string;
+    category: string;
+    streamType: LiveStreamType;
+    isActive: boolean;
+    epgLabel?: string;
+  }>,
+  startingOrder = 1
+): Promise<number> {
+  if (!db) throw new Error("Firestore não inicializado.");
+  let count = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item || !item.name.trim() || !item.streamUrl.trim()) continue;
+    await saveLiveChannel({
+      slug: normalizeSlug(item.name) || `canal-${Date.now()}-${i}`,
+      name: item.name,
+      logo: item.logoUrl || "",
+      logoUrl: item.logoUrl || "",
+      category: item.category || "Desenhos 24h",
+      streamUrl: item.streamUrl,
+      streamType: item.streamType || "hls",
+      isActive: item.isActive,
+      isVipOnly: false,
+      order: startingOrder + i,
+      epgLabel: item.epgLabel || "",
+    });
+    count++;
+  }
+
+  cachedActiveChannels = null;
+  return count;
 }
 
 /**

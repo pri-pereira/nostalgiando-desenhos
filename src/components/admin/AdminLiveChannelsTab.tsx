@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Radio,
   Plus,
@@ -14,15 +14,24 @@ import {
   ArrowDown,
   Tv,
   RefreshCw,
+  Upload,
+  FileText,
+  Search,
+  CheckSquare,
+  Square,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   fetchAllLiveChannelsAdmin,
   saveLiveChannel,
+  importLiveChannelsBatch,
   deleteLiveChannel,
+  parseM3uPlaylist,
   LIVE_CHANNEL_CATEGORIES,
   type LiveChannel,
   type LiveStreamType,
+  type ParsedM3uChannel,
 } from "@/lib/liveChannels";
 import { LivePlayer } from "@/components/LivePlayer";
 
@@ -30,6 +39,7 @@ const EMPTY_FORM: Omit<LiveChannel, "id"> & { id?: string } = {
   slug: "",
   name: "",
   logo: "",
+  logoUrl: "",
   category: "Desenhos 24h",
   streamUrl: "",
   streamType: "hls",
@@ -46,6 +56,18 @@ export const AdminLiveChannelsTab: React.FC = () => {
   const [form, setForm] = useState<Omit<LiveChannel, "id"> & { id?: string }>(EMPTY_FORM);
   const [isEditing, setIsEditing] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+
+  // Estados do Importador .M3U
+  const [isM3uOpen, setIsM3uOpen] = useState(false);
+  const [m3uRawText, setM3uRawText] = useState("");
+  const [parsedM3u, setParsedM3u] = useState<ParsedM3uChannel[]>([]);
+  const [selectedM3uIds, setSelectedM3uIds] = useState<Set<string>>(new Set());
+  const [m3uSearch, setM3uSearch] = useState("");
+  const [m3uCategoryOverride, setM3uCategoryOverride] = useState<string>("auto");
+  const [m3uImportActive, setM3uImportActive] = useState<boolean>(false);
+  const [m3uPreviewItem, setM3uPreviewItem] = useState<ParsedM3uChannel | null>(null);
+  const [isImportingM3u, setIsImportingM3u] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadChannels = async () => {
     setIsLoading(true);
@@ -67,12 +89,14 @@ export const AdminLiveChannelsTab: React.FC = () => {
       order: channels.length + 1,
     });
     setIsEditing(true);
+    setIsM3uOpen(false);
     setShowPreview(false);
   };
 
   const handleEdit = (ch: LiveChannel) => {
-    setForm({ ...ch });
+    setForm({ ...ch, logoUrl: ch.logoUrl || ch.logo || "" });
     setIsEditing(true);
+    setIsM3uOpen(false);
     setShowPreview(false);
   };
 
@@ -85,7 +109,8 @@ export const AdminLiveChannelsTab: React.FC = () => {
 
     setIsSaving(true);
     try {
-      await saveLiveChannel(form);
+      const logoVal = (form.logoUrl || form.logo || "").trim();
+      await saveLiveChannel({ ...form, logo: logoVal, logoUrl: logoVal });
       toast.success(form.id ? "Canal atualizado com sucesso!" : "Canal criado com sucesso!");
       setIsEditing(false);
       setShowPreview(false);
@@ -128,11 +153,107 @@ export const AdminLiveChannelsTab: React.FC = () => {
     }
   };
 
+  // --- Lógica do Importador .M3U ---
+  const handleParseM3uText = (text: string) => {
+    const parsed = parseM3uPlaylist(text);
+    setParsedM3u(parsed);
+    setSelectedM3uIds(new Set());
+    setM3uPreviewItem(null);
+    if (parsed.length === 0) {
+      toast.error("Nenhum canal válido encontrado nesse conteúdo .M3U.");
+    } else {
+      toast.success(`${parsed.length} canal(is) encontrado(s) na lista .M3U!`);
+    }
+  };
+
+  const handleM3uFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === "string" ? reader.result : "";
+      setM3uRawText(content);
+      handleParseM3uText(content);
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const filteredM3u = useMemo(() => {
+    const q = m3uSearch.trim().toLowerCase();
+    if (!q) return parsedM3u;
+    return parsedM3u.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.groupTitle.toLowerCase().includes(q) ||
+        item.suggestedCategory.toLowerCase().includes(q)
+    );
+  }, [parsedM3u, m3uSearch]);
+
+  const toggleM3uSelection = (tempId: string) => {
+    setSelectedM3uIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(tempId)) next.delete(tempId);
+      else next.add(tempId);
+      return next;
+    });
+  };
+
+  const selectAllFilteredM3u = () => {
+    setSelectedM3uIds((prev) => {
+      const next = new Set(prev);
+      for (const item of filteredM3u) {
+        next.add(item.tempId);
+      }
+      return next;
+    });
+  };
+
+  const clearM3uSelection = () => {
+    setSelectedM3uIds(new Set());
+  };
+
+  const handleImportSelectedM3u = async () => {
+    const chosen = parsedM3u.filter((item) => selectedM3uIds.has(item.tempId));
+    if (chosen.length === 0) {
+      toast.error("Selecione pelo menos um canal para importar.");
+      return;
+    }
+
+    setIsImportingM3u(true);
+    try {
+      const importedCount = await importLiveChannelsBatch(
+        chosen.map((item) => ({
+          name: item.name,
+          streamUrl: item.streamUrl,
+          logoUrl: item.logoUrl,
+          category: m3uCategoryOverride === "auto" ? item.suggestedCategory : m3uCategoryOverride,
+          streamType: item.streamType,
+          isActive: m3uImportActive,
+          epgLabel: item.groupTitle || "",
+        })),
+        channels.length + 1
+      );
+      toast.success(`${importedCount} canal(is) importado(s) para o Firestore!`);
+      setIsM3uOpen(false);
+      setM3uRawText("");
+      setParsedM3u([]);
+      setSelectedM3uIds(new Set());
+      setM3uPreviewItem(null);
+      await loadChannels();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao importar canais .M3U.");
+    } finally {
+      setIsImportingM3u(false);
+    }
+  };
+
   const previewChannel: LiveChannel = {
     id: form.id || "preview",
     slug: form.slug || "preview",
     name: form.name || "Prévia do Canal",
-    logo: form.logo || "",
+    logo: form.logoUrl || form.logo || "",
+    logoUrl: form.logoUrl || form.logo || "",
     category: form.category || "Desenhos 24h",
     streamUrl: form.streamUrl || "",
     streamType: form.streamType,
@@ -152,11 +273,11 @@ export const AdminLiveChannelsTab: React.FC = () => {
             Canais ao Vivo ({channels.length})
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Gerencie streams HLS (.m3u8), MP4 ou embeds, ordene a grade e teste o sinal antes de publicar.
+            Gerencie canais 24h via HLS (.m3u8) ou Embed/Iframe, importe listas .M3U e teste o sinal antes de ativar.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={loadChannels}
@@ -164,6 +285,17 @@ export const AdminLiveChannelsTab: React.FC = () => {
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
             Recarregar
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsM3uOpen((v) => !v);
+              setIsEditing(false);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 text-xs font-bold text-emerald-300 cursor-pointer"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Importar lista .M3U
           </button>
           <button
             type="button"
@@ -175,6 +307,246 @@ export const AdminLiveChannelsTab: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Painel de Importação .M3U */}
+      {isM3uOpen && (
+        <div className="rounded-3xl border border-emerald-500/30 bg-zinc-900/85 p-5 sm:p-6 space-y-5 shadow-xl">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-display text-base font-extrabold text-emerald-300 flex items-center gap-2">
+                <FileText className="h-4 w-4" />
+                Importar Lista .M3U (Saimo TV, iptv-org, etc.)
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Cole o conteúdo da lista .m3u ou envie um arquivo local, filtre os canais de desenhos/animes 24h e importe em lote.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsM3uOpen(false)}
+              className="rounded-lg p-1.5 text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".m3u,.m3u8,.txt"
+                onChange={handleM3uFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5 text-emerald-400" />
+                Carregar arquivo .m3u local
+              </button>
+              <button
+                type="button"
+                onClick={() => handleParseM3uText(m3uRawText)}
+                disabled={!m3uRawText.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-black text-black cursor-pointer disabled:opacity-40"
+              >
+                Analisar lista colada
+              </button>
+            </div>
+
+            <textarea
+              rows={5}
+              value={m3uRawText}
+              onChange={(e) => setM3uRawText(e.target.value)}
+              placeholder={"#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://...\" group-title=\"Desenhos\",TV Globinho 24h\nhttps://exemplo.com/stream.m3u8"}
+              className="w-full rounded-xl border border-white/10 bg-zinc-950 p-3 text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-500/50"
+            />
+          </div>
+
+          {/* Lista de canais encontrados no .M3U */}
+          {parsedM3u.length > 0 && (
+            <div className="space-y-4 pt-3 border-t border-white/10">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={m3uSearch}
+                    onChange={(e) => setM3uSearch(e.target.value)}
+                    placeholder="Filtrar por nome ou grupo (ex.: desenho, anime, cartoon, kids)..."
+                    className="w-full rounded-xl border border-white/10 bg-zinc-950 pl-9 pr-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setM3uSearch("desenho")}
+                    className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-zinc-300 cursor-pointer"
+                  >
+                    Filtro: Desenho
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setM3uSearch("anime")}
+                    className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-zinc-300 cursor-pointer"
+                  >
+                    Filtro: Anime
+                  </button>
+                  <button
+                    type="button"
+                    onClick={selectAllFilteredM3u}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 cursor-pointer"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    Selecionar filtrados ({filteredM3u.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearM3uSelection}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-zinc-400 cursor-pointer"
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    Limpar
+                  </button>
+                </div>
+              </div>
+
+              {/* Opções de importação */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zinc-950/70 border border-white/10 p-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 text-xs text-zinc-300">
+                    <span className="font-bold">Categoria:</span>
+                    <select
+                      value={m3uCategoryOverride}
+                      onChange={(e) => setM3uCategoryOverride(e.target.value)}
+                      className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1 text-xs text-white"
+                    >
+                      <option value="auto">Automática (recomendado)</option>
+                      {LIVE_CHANNEL_CATEGORIES.filter((c) => c !== "Todos").map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={m3uImportActive}
+                      onChange={(e) => setM3uImportActive(e.target.checked)}
+                      className="h-4 w-4 accent-emerald-500"
+                    />
+                    Já publicar como Ativo (desmarque para testar antes)
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleImportSelectedM3u}
+                  disabled={selectedM3uIds.size === 0 || isImportingM3u}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-black text-black cursor-pointer disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {isImportingM3u
+                    ? "Importando..."
+                    : `Importar ${selectedM3uIds.size} selecionado(s)`}
+                </button>
+              </div>
+
+              {/* Prévia de canal do M3U */}
+              {m3uPreviewItem && (
+                <div className="rounded-2xl border border-amber-500/30 bg-zinc-950 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-amber-300">
+                      Testando sinal: {m3uPreviewItem.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setM3uPreviewItem(null)}
+                      className="text-xs text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Fechar prévia
+                    </button>
+                  </div>
+                  <div className="max-w-2xl">
+                    <LivePlayer
+                      channel={{
+                        id: m3uPreviewItem.tempId,
+                        slug: m3uPreviewItem.tempId,
+                        name: m3uPreviewItem.name,
+                        logo: m3uPreviewItem.logoUrl,
+                        logoUrl: m3uPreviewItem.logoUrl,
+                        category: m3uPreviewItem.suggestedCategory,
+                        streamUrl: m3uPreviewItem.streamUrl,
+                        streamType: m3uPreviewItem.streamType,
+                        isActive: true,
+                        isVipOnly: false,
+                        order: 0,
+                      }}
+                      hasVipAccess={true}
+                      compact
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Tabela/Lista de checkboxes */}
+              <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                {filteredM3u.map((item) => {
+                  const checked = selectedM3uIds.has(item.tempId);
+                  return (
+                    <div
+                      key={item.tempId}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-2.5 transition-colors ${
+                        checked
+                          ? "border-emerald-500/40 bg-emerald-500/10"
+                          : "border-white/5 bg-zinc-950/60 hover:border-white/15"
+                      }`}
+                    >
+                      <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleM3uSelection(item.tempId)}
+                          className="h-4 w-4 accent-emerald-500 shrink-0"
+                        />
+                        <div className="h-8 w-8 rounded-lg bg-zinc-900 border border-white/10 overflow-hidden grid place-items-center shrink-0">
+                          {item.logoUrl ? (
+                            <img src={item.logoUrl} alt="" className="h-full w-full object-contain p-0.5" />
+                          ) : (
+                            <Tv className="h-4 w-4 text-zinc-500" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                          <p className="text-[11px] text-zinc-400 truncate">
+                            {item.groupTitle || item.suggestedCategory} •{" "}
+                            <span className="uppercase text-emerald-400">{item.streamType}</span>
+                          </p>
+                        </div>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setM3uPreviewItem(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 cursor-pointer shrink-0"
+                      >
+                        <Play className="h-3 w-3" />
+                        Testar
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Formulário de Criação/Edição + Teste de Stream */}
       {isEditing && (
@@ -245,8 +617,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                 className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-white"
               >
                 <option value="hls">HLS (.m3u8)</option>
-                <option value="embed">Embed (iframe)</option>
-                <option value="mp4">Vídeo Direto (.mp4)</option>
+                <option value="iframe">Embed / Iframe</option>
               </select>
             </div>
 
@@ -257,17 +628,21 @@ export const AdminLiveChannelsTab: React.FC = () => {
                 required
                 value={form.streamUrl}
                 onChange={(e) => setForm((f) => ({ ...f, streamUrl: e.target.value }))}
-                placeholder="https://.../playlist.m3u8"
+                placeholder={
+                  form.streamType === "iframe"
+                    ? "https://exemplo.com/embed/canal"
+                    : "https://.../playlist.m3u8"
+                }
                 className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-white font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1">Logo do Canal (URL)</label>
+              <label className="block text-xs font-bold text-zinc-300 mb-1">Logo do Canal (logoUrl)</label>
               <input
                 type="url"
-                value={form.logo}
-                onChange={(e) => setForm((f) => ({ ...f, logo: e.target.value }))}
+                value={form.logoUrl || form.logo || ""}
+                onChange={(e) => setForm((f) => ({ ...f, logo: e.target.value, logoUrl: e.target.value }))}
                 placeholder="https://.../logo.png"
                 className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-white"
               />
@@ -313,7 +688,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   onChange={(e) => setForm((f) => ({ ...f, isVipOnly: e.target.checked }))}
                   className="h-4 w-4 accent-amber-500"
                 />
-                Exclusivo VIP
+                Exclusivo Vitalício
               </label>
             </div>
           </div>
@@ -366,7 +741,8 @@ export const AdminLiveChannelsTab: React.FC = () => {
       <div className="space-y-2.5">
         {channels.length === 0 && !isLoading ? (
           <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400">
-            Nenhum canal cadastrado ainda. Clique em <strong>Novo Canal</strong> para começar.
+            Nenhum canal cadastrado ainda. Clique em <strong>Novo Canal</strong> ou{" "}
+            <strong>Importar lista .M3U</strong> para começar.
           </div>
         ) : (
           channels.map((ch) => (
@@ -379,8 +755,12 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   #{ch.order}
                 </span>
                 <div className="h-11 w-11 shrink-0 rounded-xl bg-zinc-950 border border-white/10 overflow-hidden grid place-items-center">
-                  {ch.logo ? (
-                    <img src={ch.logo} alt={ch.name} className="h-full w-full object-contain p-1" />
+                  {ch.logoUrl || ch.logo ? (
+                    <img
+                      src={ch.logoUrl || ch.logo}
+                      alt={ch.name}
+                      className="h-full w-full object-contain p-1"
+                    />
                   ) : (
                     <Tv className="h-5 w-5 text-amber-400" />
                   )}
@@ -389,11 +769,11 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-bold text-sm text-white truncate">{ch.name}</p>
                     <span className="rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">
-                      {ch.streamType}
+                      {ch.streamType === "iframe" ? "Iframe" : "HLS"}
                     </span>
                     {ch.isVipOnly && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
-                        <Crown className="h-3 w-3" /> VIP
+                        <Crown className="h-3 w-3" /> Vitalício
                       </span>
                     )}
                     {!ch.isActive && (
@@ -431,7 +811,11 @@ export const AdminLiveChannelsTab: React.FC = () => {
                   title={ch.isActive ? "Desativar canal" : "Ativar canal"}
                   className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-zinc-300 cursor-pointer"
                 >
-                  {ch.isActive ? <Eye className="h-3.5 w-3.5 text-emerald-400" /> : <EyeOff className="h-3.5 w-3.5 text-zinc-500" />}
+                  {ch.isActive ? (
+                    <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <EyeOff className="h-3.5 w-3.5 text-zinc-500" />
+                  )}
                 </button>
                 <button
                   type="button"

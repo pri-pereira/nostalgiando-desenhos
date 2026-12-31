@@ -106,6 +106,24 @@ function LiveChannelsPage() {
           </button>
         </section>
 
+        {/* Filtros Rápidos por Categoria */}
+        <section className="flex flex-wrap items-center gap-2">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`rounded-full px-4 py-2 text-xs font-extrabold transition-all cursor-pointer ${
+                selectedCategory === cat
+                  ? "bg-amber-500 text-black shadow-lg"
+                  : "bg-zinc-900/70 text-zinc-300 hover:bg-white/10 border border-white/10"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </section>
+
         {/* Player Principal + Info do Canal */}
         {activeChannel ? (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -116,9 +134,9 @@ function LiveChannelsPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl p-4 sm:p-5">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="h-12 w-12 shrink-0 rounded-2xl bg-zinc-950 border border-white/10 overflow-hidden grid place-items-center">
-                    {activeChannel.logo ? (
+                    {activeChannel.logoUrl || activeChannel.logo ? (
                       <img
-                        src={activeChannel.logo}
+                        src={activeChannel.logoUrl || activeChannel.logo}
                         alt={activeChannel.name}
                         className="h-full w-full object-contain p-1.5"
                       />
@@ -210,8 +228,8 @@ function LiveChannelsPage() {
                       }`}
                     >
                       <div className="h-10 w-10 shrink-0 rounded-xl bg-zinc-900 border border-white/10 overflow-hidden grid place-items-center">
-                        {ch.logo ? (
-                          <img src={ch.logo} alt={ch.name} className="h-full w-full object-contain p-1" />
+                        {ch.logoUrl || ch.logo ? (
+                          <img src={ch.logoUrl || ch.logo} alt={ch.name} className="h-full w-full object-contain p-1" />
                         ) : (
                           <Tv className="h-5 w-5 text-amber-400" />
                         )}

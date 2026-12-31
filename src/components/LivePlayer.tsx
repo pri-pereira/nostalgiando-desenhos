@@ -321,12 +321,12 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
           <Tv className="h-10 w-10 mb-2 opacity-50" />
           <p className="text-sm font-medium">URL de stream não configurada para este canal.</p>
         </div>
-      ) : channel.streamType === "embed" ? (
+      ) : channel.streamType === "iframe" || (channel.streamType as string) === "embed" ? (
         <iframe
           key={`${channel.id}-${reloadNonce}`}
           src={channel.streamUrl}
           title={channel.name}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
           allowFullScreen
           onLoad={() => setStatus("live")}
           onError={() => {
