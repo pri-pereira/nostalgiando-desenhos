@@ -16,6 +16,7 @@ import { LivePlayer } from "@/components/LivePlayer";
 import { useAuth } from "@/lib/authContext";
 import {
   fetchActiveLiveChannels,
+  getCachedActiveLiveChannels,
   formatChannelDisplayName,
   LIVE_CHANNEL_CATEGORIES,
   type LiveChannel,
@@ -39,12 +40,12 @@ function LiveChannelsPage() {
   const { isVip, isAdmin } = useAuth();
   const hasVipAccess = isVip || isAdmin;
 
-  const [channels, setChannels] = useState<LiveChannel[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [channels, setChannels] = useState<LiveChannel[]>(() => getCachedActiveLiveChannels());
+  const [selectedId, setSelectedId] = useState<string>(() => getCachedActiveLiveChannels()[0]?.id || "");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todos");
   const [search, setSearch] = useState("");
   const [sortAlphabetical, setSortAlphabetical] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => getCachedActiveLiveChannels().length === 0);
 
   const loadChannels = async (force = false) => {
     setIsLoading(true);

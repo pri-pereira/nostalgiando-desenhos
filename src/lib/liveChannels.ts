@@ -138,6 +138,7 @@ export async function checkStreamHealth(
 }
 
 export const LIVE_CHANNELS_COLLECTION = "live_channels";
+const LIVE_CHANNELS_STORAGE_KEY = "nostalgiando_live_channels_v1";
 
 export const LIVE_CHANNEL_CATEGORIES = [
   "Todos",
@@ -150,6 +151,55 @@ export const LIVE_CHANNEL_CATEGORIES = [
 
 let cachedActiveChannels: { data: LiveChannel[]; timestamp: number } | null = null;
 const LIVE_CACHE_TTL_MS = 2 * 60 * 1000;
+
+/**
+ * Retorna instantaneamente os canais ativos salvos em cache local (memória ou localStorage)
+ * para abertura imediata de /ao-vivo sem esperar o Firestore (stale-while-revalidate).
+ */
+export function getCachedActiveLiveChannels(): LiveChannel[] {
+  if (cachedActiveChannels?.data?.length) {
+    return cachedActiveChannels.data;
+  }
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LIVE_CHANNELS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+      cachedActiveChannels = {
+        data: parsed.data,
+        timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
+      };
+      return parsed.data;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function persistActiveChannelsCache(list: LiveChannel[]) {
+  const entry = { data: list, timestamp: Date.now() };
+  cachedActiveChannels = entry;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(LIVE_CHANNELS_STORAGE_KEY, JSON.stringify(entry));
+    } catch {
+      // ignore quota errors
+    }
+  }
+}
+
+function clearActiveChannelsCache() {
+  cachedActiveChannels = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(LIVE_CHANNELS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
 
 function normalizeStreamType(rawType: unknown): LiveStreamType {
   if (rawType === "iframe" || rawType === "embed") return "iframe";
@@ -277,11 +327,11 @@ export async function fetchActiveLiveChannels(forceRefresh = false): Promise<Liv
       .map((d) => mapDocToChannel(d.id, d.data()))
       .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
-    cachedActiveChannels = { data: list, timestamp: Date.now() };
+    persistActiveChannelsCache(list);
     return list;
   } catch (err) {
     console.warn("Aviso ao buscar canais ao vivo ativos:", err);
-    return cachedActiveChannels?.data || [];
+    return getCachedActiveLiveChannels();
   }
 }
 
@@ -332,7 +382,7 @@ export async function saveLiveChannel(
   };
 
   await setDoc(doc(db, LIVE_CHANNELS_COLLECTION, docId), payload, { merge: true });
-  cachedActiveChannels = null;
+  clearActiveChannelsCache();
   return payload;
 }
 
@@ -373,7 +423,7 @@ export async function importLiveChannelsBatch(
     count++;
   }
 
-  cachedActiveChannels = null;
+  clearActiveChannelsCache();
   return count;
 }
 
@@ -383,5 +433,5 @@ export async function importLiveChannelsBatch(
 export async function deleteLiveChannel(channelId: string): Promise<void> {
   if (!db) throw new Error("Firestore não inicializado.");
   await deleteDoc(doc(db, LIVE_CHANNELS_COLLECTION, channelId));
-  cachedActiveChannels = null;
+  clearActiveChannelsCache();
 }
