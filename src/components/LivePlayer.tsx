@@ -196,20 +196,20 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
   }, [channel.id, channel.streamUrl, channel.streamType, isLocked, mixedContent, reloadNonce]);
 
   return (
-    <div className="relative w-full aspect-video overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-black shadow-2xl">
+    <div className="relative w-full aspect-video overflow-hidden rounded-2xl border border-border bg-surface-base shadow-card">
       {/* Barra superior de status AO VIVO */}
       <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 px-3 py-1 text-[11px] font-black tracking-wider text-white shadow-lg">
-            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-black tracking-wider text-white">
+            <span className="h-2 w-2 rounded-full bg-white" />
             AO VIVO
           </span>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/10 px-3 py-1 text-[11px] font-semibold text-zinc-200">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-surface-base/90 border border-border px-2.5 py-1 text-[11px] font-bold text-foreground">
             {status === "connecting" && (
               <>
-                <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
-                Conectando sinal...
+                <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                Sintonizando...
               </>
             )}
             {status === "live" && (
@@ -226,9 +226,9 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
             )}
           </span>
           {!hasUnlimitedAccess && !requiresLogin && !isLimitReached && formattedRemaining && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md border border-amber-500/35 px-3 py-1 text-[11px] font-bold text-amber-300 shadow-lg">
-              <Clock className="h-3 w-3 text-amber-400" />
-              Tempo grátis restante: {formattedRemaining}
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface-base/90 border border-primary/40 px-2.5 py-1 text-[11px] font-bold text-primary">
+              <Clock className="h-3 w-3 text-primary" />
+              Grátis: {formattedRemaining}
             </span>
           )}
         </div>
@@ -237,11 +237,11 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
           <button
             type="button"
             onClick={handleReconnect}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white transition-colors cursor-pointer"
+            className="btn-physical pointer-events-auto inline-flex items-center gap-1.5 rounded-xl bg-surface-base/90 hover:bg-surface-elevated border border-border px-3 py-1.5 text-xs font-bold text-foreground cursor-pointer"
             title="Reconectar sinal do canal"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Reconectar sinal</span>
+            <RotateCcw className="h-3.5 w-3.5 text-primary" />
+            <span className="hidden sm:inline">Reconectar</span>
           </button>
         )}
       </div>
@@ -357,25 +357,40 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
         />
       )}
 
+      {/* Overlay de carregamento explícito (sintonizando canal) */}
+      {!isLocked && !mixedContent && Boolean(channel.streamUrl) && status === "connecting" && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-base/90 p-6 text-center pointer-events-none">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-elevated border border-border text-primary">
+            <Loader2 className="h-6 w-6 animate-spin" />
+          </div>
+          <p className="font-display text-base font-extrabold text-foreground">
+            Sintonizando {channel.name}...
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            Buscando sinal ao vivo, aguarde um instante.
+          </p>
+        </div>
+      )}
+
       {/* Overlay de erro com botão de reconexão */}
       {!isLocked && status === "error" && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/92 backdrop-blur-md p-6 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface-base/95 p-6 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-elevated border border-rose-500/40 text-rose-400">
             <WifiOff className="h-6 w-6" />
           </div>
-          <h3 className={`font-bold text-white mb-1 ${compact ? "text-sm" : "text-base"}`}>
-            Sinal indisponível / bloqueio de origem
+          <h3 className={`font-display font-extrabold text-foreground mb-1 ${compact ? "text-sm" : "text-base sm:text-lg"}`}>
+            Não foi possível sintonizar o canal
           </h3>
-          <p className="text-xs text-zinc-400 max-w-md mb-4">
-            {errorDetail || "Não foi possível sintonizar o canal no momento."}
-            {retryCount > 0 ? ` (${retryCount} tentativas automáticas)` : ""}
+          <p className="text-xs sm:text-sm text-muted-foreground max-w-md mb-5">
+            {errorDetail || "O sinal deste canal está instável ou fora do ar no momento."}
+            {retryCount > 0 ? ` (${retryCount} tentativas)` : ""}
           </p>
           <button
             type="button"
             onClick={handleReconnect}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-5 py-2.5 text-xs font-black text-black transition-colors cursor-pointer"
+            className="btn-physical min-h-[48px] inline-flex items-center justify-center gap-2 rounded-2xl bg-primary text-primary-foreground px-6 text-sm font-extrabold shadow-card hover:brightness-105 cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Reconectar sinal
+            <RotateCcw className="h-4 w-4" /> Tentar novamente
           </button>
         </div>
       )}

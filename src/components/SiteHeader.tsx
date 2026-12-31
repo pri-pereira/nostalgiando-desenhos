@@ -141,7 +141,7 @@ export function SiteHeader() {
             </Link>
           </div>
 
-          {/* Botão Lupa no Mobile (não espreme logo e ações) */}
+          {/* Botão Lupa no Mobile (alvo de toque >= 44px) */}
           <button
             type="button"
             onClick={() => {
@@ -149,9 +149,9 @@ export function SiteHeader() {
               setTimeout(() => searchInputRef.current?.focus(), 60);
             }}
             aria-label="Abrir busca"
-            className="sm:hidden btn-physical ml-auto grid h-10 w-10 place-items-center rounded-xl border border-border bg-surface-elevated text-foreground hover:border-primary/50"
+            className="sm:hidden btn-physical ml-auto grid h-11 w-11 min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-border bg-surface-elevated text-foreground hover:border-primary/50"
           >
-            {isMobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            {isMobileSearchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
           </button>
 
           {/* Barra de Busca Instantânea (Desktop inline / Mobile expansível abaixo) */}
