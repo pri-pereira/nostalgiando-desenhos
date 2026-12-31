@@ -175,7 +175,7 @@ function Home() {
 
         {/* Boas-vindas para Assinante */}
         {user && (
-          <div className="mb-10 rounded-3xl border border-primary/20 bg-gradient-to-r from-primary/15 via-card/80 to-card p-4 sm:p-6 shadow-glow backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-500">
+          <div className="mb-10 rounded-3xl border border-primary/25 bg-card p-4 sm:p-6 shadow-card">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
                 <div className="grid h-12 w-12 sm:h-14 sm:w-14 place-items-center rounded-2xl bg-gradient-to-br from-primary to-amber-600 text-primary-foreground font-black text-xl shadow-md border border-white/20">

@@ -87,7 +87,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:description", content: "Streaming de desenhos clássicos e animações retrô." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "theme-color", content: "#09090b" },
+      { name: "theme-color", content: "#171411" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "Nostalgiando" },
@@ -98,7 +98,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@700;800;900&family=Nunito:wght@400;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap",
       },
       {
         rel: "stylesheet",
@@ -126,7 +126,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pt-BR">
       <head>
         <HeadContent />
       </head>
@@ -140,6 +140,31 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  // Regra das Duas Experiências: ativa automaticamente o modo leve em
+  // prefers-reduced-motion, conexão lenta (saveData / 2g), aparelho fraco
+  // ou preferência manual salva em localStorage ("nostalgiando_experience"="lite").
+  useEffect(() => {
+    try {
+      const manual = window.localStorage.getItem("nostalgiando_experience");
+      const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const conn = (navigator as any).connection;
+      const slowNetwork =
+        Boolean(conn?.saveData) ||
+        conn?.effectiveType === "slow-2g" ||
+        conn?.effectiveType === "2g";
+      const lowEndDevice =
+        (typeof (navigator as any).deviceMemory === "number" && (navigator as any).deviceMemory <= 2) ||
+        (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 2);
+
+      const shouldUseLite =
+        manual === "lite" || (manual !== "full" && (prefersReduced || slowNetwork || lowEndDevice));
+
+      document.documentElement.classList.toggle("experience-lite", shouldUseLite);
+    } catch {
+      // Fallback silencioso
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

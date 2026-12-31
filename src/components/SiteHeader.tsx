@@ -117,7 +117,7 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-50 backdrop-blur-xl bg-zinc-950/75 border-b border-white/10 shadow-2xl transition-all">
+    <header className="sticky top-0 z-50 surface-glass border-b border-border shadow-card transition-colors">
       <div className="mx-auto max-w-7xl px-3.5 py-2.5 sm:px-6 sm:py-3">
         <div className="flex items-center justify-between gap-2.5 sm:gap-4">
           {/* Bloco Esquerdo: Logo */}
@@ -126,14 +126,14 @@ export function SiteHeader() {
               to="/"
               className="flex min-w-0 items-center gap-2 sm:gap-2.5 transition-opacity hover:opacity-90 active:scale-95"
             >
-              <span className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary via-amber-500 to-amber-600 text-primary-foreground shadow-[0_0_20px_rgba(217,119,6,0.45)] border border-white/20">
+              <span className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-glow border border-accent/30">
                 <Tv className="h-5 w-5 sm:h-6 sm:w-6" />
               </span>
               <span className="hidden xs:block min-w-0 font-display text-base sm:text-xl tracking-tight leading-tight">
                 <span className="block truncate text-primary font-bold text-shadow-premium">
                   Nostalgiando
                 </span>
-                <span className="block truncate text-[10px] sm:text-[11px] font-bold tracking-[0.25em] text-accent/90">
+                <span className="block truncate text-[10px] sm:text-[11px] font-bold tracking-[0.22em] text-accent">
                   DESENHOS
                 </span>
               </span>
@@ -154,7 +154,7 @@ export function SiteHeader() {
                   setIsSearchFocused(true);
                 }}
                 placeholder="Buscar desenhos clássicos..."
-                className="h-10 w-full rounded-full border border-white/10 bg-secondary/40 backdrop-blur-md pl-10 pr-16 sm:pr-20 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:bg-secondary/70 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className="h-10 w-full rounded-full border border-border bg-secondary/80 pl-10 pr-16 sm:pr-20 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-secondary focus:outline-none focus:ring-2 focus:ring-ring/40 transition-colors"
               />
 
               {/* Botão Limpar ou Badge de Atalho */}
