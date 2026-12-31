@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Radio, Tv, Crown, RefreshCw, Search, Sparkles } from "lucide-react";
+import { Radio, Tv, Crown, RefreshCw, Search, Sparkles, ArrowDownAZ } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { LivePlayer } from "@/components/LivePlayer";
 import { useAuth } from "@/lib/authContext";
@@ -32,6 +32,7 @@ function LiveChannelsPage() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("Todos");
   const [search, setSearch] = useState("");
+  const [sortAlphabetical, setSortAlphabetical] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadChannels = async (force = false) => {
@@ -60,7 +61,7 @@ function LiveChannelsPage() {
 
   const filteredChannels = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return channels.filter((ch) => {
+    const list = channels.filter((ch) => {
       const matchesCat = selectedCategory === "Todos" || ch.category === selectedCategory;
       const matchesSearch =
         !q ||
@@ -69,7 +70,11 @@ function LiveChannelsPage() {
         (ch.epgLabel || "").toLowerCase().includes(q);
       return matchesCat && matchesSearch;
     });
-  }, [channels, selectedCategory, search]);
+    if (!sortAlphabetical) return list;
+    return [...list].sort((a, b) =>
+      a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
+    );
+  }, [channels, selectedCategory, search, sortAlphabetical]);
 
   const activeChannel = useMemo(() => {
     return channels.find((c) => c.id === selectedId) || filteredChannels[0] || null;
@@ -175,11 +180,24 @@ function LiveChannelsPage() {
 
             {/* Zapping Rápido Lateral */}
             <aside className="lg:col-span-4 rounded-3xl border border-white/10 bg-zinc-900/60 backdrop-blur-xl p-4 sm:p-5 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-base font-extrabold text-white flex items-center gap-2">
                   <Tv className="h-4 w-4 text-amber-400" />
                   Zapping ({filteredChannels.length})
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => setSortAlphabetical((v) => !v)}
+                  title="Ordenar canais em ordem alfabética (A–Z)"
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    sortAlphabetical
+                      ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
+                      : "border-white/10 bg-white/5 hover:bg-white/10 text-zinc-300"
+                  }`}
+                >
+                  <ArrowDownAZ className="h-3.5 w-3.5" />
+                  A–Z
+                </button>
               </div>
 
               {/* Busca */}

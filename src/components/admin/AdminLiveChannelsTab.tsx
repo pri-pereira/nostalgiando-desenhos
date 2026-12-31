@@ -12,6 +12,7 @@ import {
   X,
   ArrowUp,
   ArrowDown,
+  ArrowDownAZ,
   Tv,
   RefreshCw,
   Upload,
@@ -85,6 +86,81 @@ export const AdminLiveChannelsTab: React.FC = () => {
   const [isCheckingChannels, setIsCheckingChannels] = useState(false);
   const [channelCheckProgress, setChannelCheckProgress] = useState({ done: 0, total: 0 });
   const [isDeactivatingOffline, setIsDeactivatingOffline] = useState(false);
+  const [isRemovingDuplicates, setIsRemovingDuplicates] = useState(false);
+  const [sortAlphabetical, setSortAlphabetical] = useState(false);
+
+  const displayedChannels = useMemo(() => {
+    if (!sortAlphabetical) return channels;
+    return [...channels].sort((a, b) =>
+      a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
+    );
+  }, [channels, sortAlphabetical]);
+
+  const normalizeChannelKey = (name: string) =>
+    name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\(\s*\d{3,4}p\s*\)/g, "")
+      .replace(/\[[^\]]*\]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const normalizeUrlKey = (url: string) => url.trim().toLowerCase().replace(/\/+$/, "");
+
+  const duplicateChannels = useMemo(() => {
+    const seenUrls = new Set<string>();
+    const seenNames = new Set<string>();
+    const duplicates: LiveChannel[] = [];
+
+    // Prioriza manter canais ativos e de menor ordem
+    const sorted = [...channels].sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      return a.order - b.order;
+    });
+
+    for (const ch of sorted) {
+      const urlKey = normalizeUrlKey(ch.streamUrl || "");
+      const nameKey = normalizeChannelKey(ch.name || "");
+      const isDupUrl = Boolean(urlKey) && seenUrls.has(urlKey);
+      const isDupName = Boolean(nameKey) && seenNames.has(nameKey);
+
+      if (isDupUrl || isDupName) {
+        duplicates.push(ch);
+      } else {
+        if (urlKey) seenUrls.add(urlKey);
+        if (nameKey) seenNames.add(nameKey);
+      }
+    }
+
+    return duplicates;
+  }, [channels]);
+
+  const handleRemoveDuplicates = async () => {
+    if (duplicateChannels.length === 0 || isRemovingDuplicates) return;
+    const sampleNames = duplicateChannels
+      .slice(0, 5)
+      .map((c) => `• ${c.name}`)
+      .join("\n");
+    const extra = duplicateChannels.length > 5 ? `\n... e mais ${duplicateChannels.length - 5} canal(is).` : "";
+    const confirmed = window.confirm(
+      `Encontramos ${duplicateChannels.length} canal(is) repetido(s) (mesmo nome ou mesma URL).\n\nSerão removidos:\n${sampleNames}${extra}\n\nDeseja remover todos os duplicados mantendo apenas 1 de cada?`
+    );
+    if (!confirmed) return;
+
+    setIsRemovingDuplicates(true);
+    try {
+      for (const dup of duplicateChannels) {
+        await deleteLiveChannel(dup.id);
+      }
+      toast.success(`${duplicateChannels.length} canal(is) duplicado(s) removido(s)!`);
+      await loadChannels();
+    } catch {
+      toast.error("Erro ao remover canais duplicados.");
+    } finally {
+      setIsRemovingDuplicates(false);
+    }
+  };
 
   const loadChannels = async () => {
     setIsLoading(true);
@@ -172,13 +248,43 @@ export const AdminLiveChannelsTab: React.FC = () => {
 
   // --- Lógica do Importador .M3U ---
   const handleParseM3uText = (text: string) => {
-    const parsed = parseM3uPlaylist(text);
+    const rawParsed = parseM3uPlaylist(text);
+    const existingUrls = new Set(channels.map((c) => normalizeUrlKey(c.streamUrl || "")).filter(Boolean));
+    const existingNames = new Set(channels.map((c) => normalizeChannelKey(c.name || "")).filter(Boolean));
+    const seenUrls = new Set<string>();
+    const seenNames = new Set<string>();
+
+    const parsed: ParsedM3uChannel[] = [];
+    let skippedDuplicates = 0;
+
+    for (const item of rawParsed) {
+      const urlKey = normalizeUrlKey(item.streamUrl || "");
+      const nameKey = normalizeChannelKey(item.name || "");
+      const alreadyExists =
+        (urlKey && (existingUrls.has(urlKey) || seenUrls.has(urlKey))) ||
+        (nameKey && (existingNames.has(nameKey) || seenNames.has(nameKey)));
+
+      if (alreadyExists) {
+        skippedDuplicates++;
+        continue;
+      }
+      if (urlKey) seenUrls.add(urlKey);
+      if (nameKey) seenNames.add(nameKey);
+      parsed.push(item);
+    }
+
     setParsedM3u(parsed);
     setSelectedM3uIds(new Set());
     setM3uHealthMap({});
     setM3uPreviewItem(null);
-    if (parsed.length === 0) {
+    if (rawParsed.length === 0) {
       toast.error("Nenhum canal válido encontrado nesse conteúdo .M3U.");
+    } else if (parsed.length === 0) {
+      toast.info(`Todos os ${skippedDuplicates} canal(is) dessa lista já estão cadastrados (duplicados filtrados).`);
+    } else if (skippedDuplicates > 0) {
+      toast.success(
+        `${parsed.length} canal(is) novo(s) encontrado(s) (${skippedDuplicates} duplicado(s) removido(s) automaticamente)!`
+      );
     } else {
       toast.success(`${parsed.length} canal(is) encontrado(s) na lista .M3U!`);
     }
@@ -469,6 +575,21 @@ export const AdminLiveChannelsTab: React.FC = () => {
               ? `Testando (${channelCheckProgress.done}/${channelCheckProgress.total})...`
               : "Verificar sinal"}
           </button>
+          {duplicateChannels.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRemoveDuplicates}
+              disabled={isRemovingDuplicates}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 text-xs font-bold text-amber-300 cursor-pointer disabled:opacity-40"
+            >
+              {isRemovingDuplicates ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              Remover {duplicateChannels.length} duplicado{duplicateChannels.length > 1 ? "s" : ""}
+            </button>
+          )}
           {activeOfflineChannels.length > 0 && (
             <button
               type="button"
@@ -480,6 +601,18 @@ export const AdminLiveChannelsTab: React.FC = () => {
               Desativar {activeOfflineChannels.length} offline
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setSortAlphabetical((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+              sortAlphabetical
+                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
+                : "border-white/10 bg-white/5 hover:bg-white/10 text-zinc-200"
+            }`}
+          >
+            <ArrowDownAZ className="h-3.5 w-3.5" />
+            {sortAlphabetical ? "Ordem A–Z ativa" : "Ordenar A–Z"}
+          </button>
           <button
             type="button"
             onClick={loadChannels}
@@ -975,7 +1108,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
             <strong>Importar lista .M3U</strong> para começar.
           </div>
         ) : (
-          channels.map((ch) => (
+          displayedChannels.map((ch) => (
             <div
               key={ch.id}
               className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-zinc-900/60 p-4"
