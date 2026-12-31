@@ -184,6 +184,17 @@ export const AdminLiveChannelsTab: React.FC = () => {
     }
   };
 
+  const filteredM3u = useMemo(() => {
+    const q = m3uSearch.trim().toLowerCase();
+    if (!q) return parsedM3u;
+    return parsedM3u.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.groupTitle.toLowerCase().includes(q) ||
+        item.suggestedCategory.toLowerCase().includes(q)
+    );
+  }, [parsedM3u, m3uSearch]);
+
   // --- Verificador Automático de Sinal (Health Check em lotes de 5) ---
   const handleCheckM3uHealth = async () => {
     if (filteredM3u.length === 0 || isCheckingM3u) return;
@@ -354,17 +365,6 @@ export const AdminLiveChannelsTab: React.FC = () => {
     reader.readAsText(file);
     e.target.value = "";
   };
-
-  const filteredM3u = useMemo(() => {
-    const q = m3uSearch.trim().toLowerCase();
-    if (!q) return parsedM3u;
-    return parsedM3u.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.groupTitle.toLowerCase().includes(q) ||
-        item.suggestedCategory.toLowerCase().includes(q)
-    );
-  }, [parsedM3u, m3uSearch]);
 
   const toggleM3uSelection = (tempId: string) => {
     setSelectedM3uIds((prev) => {
