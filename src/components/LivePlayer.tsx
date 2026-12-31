@@ -13,7 +13,7 @@ import {
   LogIn,
   Sparkles,
 } from "lucide-react";
-import type { LiveChannel } from "@/lib/liveChannels";
+import { getProxiedStreamUrl, type LiveChannel } from "@/lib/liveChannels";
 import { isMixedContentUrl } from "@/components/ResilientVideoPlayer";
 import { useFreeWatchTimer } from "@/hooks/useFreeWatchTimer";
 import { FreeLimitModal } from "@/components/vip/FreeLimitModal";
@@ -67,7 +67,9 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
   }, [isLimitReached, hasUnlimitedAccess]);
 
   const isLocked = requiresLogin || isLimitReached || (channel.isVipOnly && !hasVipAccess && !hasUnlimitedAccess);
-  const mixedContent = !isLocked && isMixedContentUrl(channel.streamUrl);
+  // Para HLS usamos /api/stream-proxy (sempre HTTPS e sem CORS); Mixed Content só afeta iframe http://
+  const mixedContent = !isLocked && channel.streamType === "iframe" && isMixedContentUrl(channel.streamUrl);
+  const effectiveHlsUrl = channel.streamType === "hls" ? getProxiedStreamUrl(channel.streamUrl) : channel.streamUrl;
 
   const handleReconnect = useCallback(() => {
     setStatus("connecting");
@@ -114,7 +116,7 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
 
       // Suporte nativo no Safari / iOS
       if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = channel.streamUrl;
+        video.src = effectiveHlsUrl;
         video.play().catch(() => {});
         return;
       }
@@ -138,7 +140,7 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
         });
         hlsRef.current = hls;
 
-        hls.loadSource(channel.streamUrl);
+        hls.loadSource(effectiveHlsUrl);
         hls.attachMedia(video);
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {

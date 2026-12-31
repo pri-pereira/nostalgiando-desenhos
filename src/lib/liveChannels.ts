@@ -53,28 +53,38 @@ export interface StreamHealthResult {
 }
 
 /**
+ * Retorna a URL do stream HLS roteada pelo proxy serverless (/api/stream-proxy)
+ * para eliminar bloqueios de CORS e Mixed Content (http:// -> https://).
+ */
+export function getProxiedStreamUrl(streamUrl: string): string {
+  const clean = (streamUrl || "").trim();
+  if (!clean) return "";
+  if (clean.startsWith("/api/stream-proxy")) return clean;
+  return `/api/stream-proxy?url=${encodeURIComponent(clean)}`;
+}
+
+/**
  * Verifica no navegador se um stream HLS (.m3u8) realmente responde com manifesto válido
- * sem bloqueio de CORS, Mixed Content ou timeout.
+ * usando o proxy serverless (/api/stream-proxy) para contornar CORS e Mixed Content.
  */
 export async function checkStreamHealth(
   streamUrl: string,
   streamType: LiveStreamType = "hls",
-  timeoutMs = 6000
+  timeoutMs = 8000
 ): Promise<StreamHealthResult> {
   const cleanUrl = (streamUrl || "").trim();
   if (!cleanUrl) {
     return { status: "offline", reason: "URL vazia" };
   }
 
-  if (
-    typeof window !== "undefined" &&
-    window.location.protocol === "https:" &&
-    cleanUrl.toLowerCase().startsWith("http://")
-  ) {
-    return { status: "mixed-content", reason: "HTTP inseguro (Mixed Content)" };
-  }
-
   if (streamType === "iframe") {
+    if (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      cleanUrl.toLowerCase().startsWith("http://")
+    ) {
+      return { status: "mixed-content", reason: "HTTP inseguro (Mixed Content)" };
+    }
     try {
       new URL(cleanUrl);
       return { status: "iframe", reason: "Iframe (teste visual)" };
@@ -87,9 +97,9 @@ export async function checkStreamHealth(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetch(cleanUrl, {
+    const targetUrl = getProxiedStreamUrl(cleanUrl);
+    const res = await fetch(targetUrl, {
       method: "GET",
-      mode: "cors",
       signal: controller.signal,
     });
 
@@ -99,7 +109,7 @@ export async function checkStreamHealth(
 
     const text = await res.text();
     if (text.includes("#EXTM3U") || text.includes("#EXT-X-")) {
-      return { status: "online", reason: "Sinal HLS válido" };
+      return { status: "online", reason: "Sinal HLS válido (via Proxy)" };
     }
 
     return { status: "offline", reason: "Manifesto inválido" };
@@ -107,7 +117,7 @@ export async function checkStreamHealth(
     if (err?.name === "AbortError") {
       return { status: "offline", reason: "Timeout (sem resposta)" };
     }
-    return { status: "offline", reason: "Bloqueado por CORS ou Offline" };
+    return { status: "offline", reason: "Offline ou bloqueado" };
   } finally {
     clearTimeout(timer);
   }
