@@ -219,6 +219,37 @@
   -webkit-backdrop-filter: blur(10px);
 }
 
+/* Microinterações físicas curtas (150–220ms, curva Emil Kowalski / Open UI) */
+.motion-physical {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.btn-physical {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity, filter;
+  transition-duration: 170ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.btn-physical:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.card-physical {
+  transition-property: transform, border-color, box-shadow, background-color;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.card-physical:hover {
+  transform: translateY(-2px);
+}
+
+.card-physical:active {
+  transform: scale(0.97);
+}
+
 @keyframes progress {
   0% {
     width: 0%;

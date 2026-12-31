@@ -170,7 +170,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <InstallPwaPrompt />
-        <div className="min-h-screen flex flex-col pb-16 sm:pb-0">
+        <div className="min-h-screen flex flex-col pb-28 sm:pb-8">
           <Outlet />
         </div>
         <MobileBottomNav />
