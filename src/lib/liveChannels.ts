@@ -39,6 +39,80 @@ export interface ParsedM3uChannel {
   streamType: LiveStreamType;
 }
 
+export type StreamHealthStatus =
+  | "idle"
+  | "checking"
+  | "online"
+  | "offline"
+  | "mixed-content"
+  | "iframe";
+
+export interface StreamHealthResult {
+  status: StreamHealthStatus;
+  reason?: string;
+}
+
+/**
+ * Verifica no navegador se um stream HLS (.m3u8) realmente responde com manifesto válido
+ * sem bloqueio de CORS, Mixed Content ou timeout.
+ */
+export async function checkStreamHealth(
+  streamUrl: string,
+  streamType: LiveStreamType = "hls",
+  timeoutMs = 6000
+): Promise<StreamHealthResult> {
+  const cleanUrl = (streamUrl || "").trim();
+  if (!cleanUrl) {
+    return { status: "offline", reason: "URL vazia" };
+  }
+
+  if (
+    typeof window !== "undefined" &&
+    window.location.protocol === "https:" &&
+    cleanUrl.toLowerCase().startsWith("http://")
+  ) {
+    return { status: "mixed-content", reason: "HTTP inseguro (Mixed Content)" };
+  }
+
+  if (streamType === "iframe") {
+    try {
+      new URL(cleanUrl);
+      return { status: "iframe", reason: "Iframe (teste visual)" };
+    } catch {
+      return { status: "offline", reason: "URL inválida" };
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(cleanUrl, {
+      method: "GET",
+      mode: "cors",
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      return { status: "offline", reason: `Erro HTTP ${res.status}` };
+    }
+
+    const text = await res.text();
+    if (text.includes("#EXTM3U") || text.includes("#EXT-X-")) {
+      return { status: "online", reason: "Sinal HLS válido" };
+    }
+
+    return { status: "offline", reason: "Manifesto inválido" };
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      return { status: "offline", reason: "Timeout (sem resposta)" };
+    }
+    return { status: "offline", reason: "Bloqueado por CORS ou Offline" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const LIVE_CHANNELS_COLLECTION = "live_channels";
 
 export const LIVE_CHANNEL_CATEGORIES = [

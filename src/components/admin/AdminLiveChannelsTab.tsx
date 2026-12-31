@@ -20,6 +20,11 @@ import {
   CheckSquare,
   Square,
   Download,
+  Activity,
+  Wifi,
+  WifiOff,
+  ShieldAlert,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -28,10 +33,12 @@ import {
   importLiveChannelsBatch,
   deleteLiveChannel,
   parseM3uPlaylist,
+  checkStreamHealth,
   LIVE_CHANNEL_CATEGORIES,
   type LiveChannel,
   type LiveStreamType,
   type ParsedM3uChannel,
+  type StreamHealthResult,
 } from "@/lib/liveChannels";
 import { LivePlayer } from "@/components/LivePlayer";
 
@@ -68,6 +75,16 @@ export const AdminLiveChannelsTab: React.FC = () => {
   const [m3uPreviewItem, setM3uPreviewItem] = useState<ParsedM3uChannel | null>(null);
   const [isImportingM3u, setIsImportingM3u] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Estados do Verificador Automático de Sinal (Health Check)
+  const [m3uHealthMap, setM3uHealthMap] = useState<Record<string, StreamHealthResult>>({});
+  const [isCheckingM3u, setIsCheckingM3u] = useState(false);
+  const [m3uCheckProgress, setM3uCheckProgress] = useState({ done: 0, total: 0 });
+
+  const [channelHealthMap, setChannelHealthMap] = useState<Record<string, StreamHealthResult>>({});
+  const [isCheckingChannels, setIsCheckingChannels] = useState(false);
+  const [channelCheckProgress, setChannelCheckProgress] = useState({ done: 0, total: 0 });
+  const [isDeactivatingOffline, setIsDeactivatingOffline] = useState(false);
 
   const loadChannels = async () => {
     setIsLoading(true);
@@ -158,12 +175,171 @@ export const AdminLiveChannelsTab: React.FC = () => {
     const parsed = parseM3uPlaylist(text);
     setParsedM3u(parsed);
     setSelectedM3uIds(new Set());
+    setM3uHealthMap({});
     setM3uPreviewItem(null);
     if (parsed.length === 0) {
       toast.error("Nenhum canal válido encontrado nesse conteúdo .M3U.");
     } else {
       toast.success(`${parsed.length} canal(is) encontrado(s) na lista .M3U!`);
     }
+  };
+
+  // --- Verificador Automático de Sinal (Health Check em lotes de 5) ---
+  const handleCheckM3uHealth = async () => {
+    if (filteredM3u.length === 0 || isCheckingM3u) return;
+    setIsCheckingM3u(true);
+    setM3uCheckProgress({ done: 0, total: filteredM3u.length });
+
+    const batchSize = 5;
+    let done = 0;
+    let onlineCount = 0;
+
+    for (let i = 0; i < filteredM3u.length; i += batchSize) {
+      const batch = filteredM3u.slice(i, i + batchSize);
+      setM3uHealthMap((prev) => {
+        const next = { ...prev };
+        for (const item of batch) next[item.tempId] = { status: "checking" };
+        return next;
+      });
+
+      await Promise.all(
+        batch.map(async (item) => {
+          const result = await checkStreamHealth(item.streamUrl, item.streamType, 6000);
+          if (result.status === "online") onlineCount++;
+          done++;
+          setM3uHealthMap((prev) => ({ ...prev, [item.tempId]: result }));
+          setM3uCheckProgress({ done, total: filteredM3u.length });
+        })
+      );
+    }
+
+    setIsCheckingM3u(false);
+    toast.success(`Verificação concluída: ${onlineCount} online de ${filteredM3u.length} testados.`);
+  };
+
+  const selectOnlyOnlineM3u = () => {
+    const onlineIds = filteredM3u
+      .filter((item) => m3uHealthMap[item.tempId]?.status === "online")
+      .map((item) => item.tempId);
+    setSelectedM3uIds(new Set(onlineIds));
+    toast.success(`${onlineIds.length} canal(is) online selecionado(s).`);
+  };
+
+  const handleCheckSavedChannelsHealth = async () => {
+    if (channels.length === 0 || isCheckingChannels) return;
+    setIsCheckingChannels(true);
+    setChannelCheckProgress({ done: 0, total: channels.length });
+
+    const batchSize = 5;
+    let done = 0;
+    let onlineCount = 0;
+    let offlineCount = 0;
+
+    for (let i = 0; i < channels.length; i += batchSize) {
+      const batch = channels.slice(i, i + batchSize);
+      setChannelHealthMap((prev) => {
+        const next = { ...prev };
+        for (const ch of batch) next[ch.id] = { status: "checking" };
+        return next;
+      });
+
+      await Promise.all(
+        batch.map(async (ch) => {
+          const result = await checkStreamHealth(ch.streamUrl, ch.streamType, 6000);
+          if (result.status === "online") onlineCount++;
+          if (result.status === "offline" || result.status === "mixed-content") offlineCount++;
+          done++;
+          setChannelHealthMap((prev) => ({ ...prev, [ch.id]: result }));
+          setChannelCheckProgress({ done, total: channels.length });
+        })
+      );
+    }
+
+    setIsCheckingChannels(false);
+    toast.success(`Verificação concluída: ${onlineCount} online, ${offlineCount} offline/bloqueados.`);
+  };
+
+  const activeOfflineChannels = useMemo(
+    () =>
+      channels.filter((ch) => {
+        const st = channelHealthMap[ch.id]?.status;
+        return ch.isActive && (st === "offline" || st === "mixed-content");
+      }),
+    [channels, channelHealthMap]
+  );
+
+  const onlineM3uCount = useMemo(
+    () => filteredM3u.filter((item) => m3uHealthMap[item.tempId]?.status === "online").length,
+    [filteredM3u, m3uHealthMap]
+  );
+
+  const handleDeactivateAllOffline = async () => {
+    if (activeOfflineChannels.length === 0 || isDeactivatingOffline) return;
+    setIsDeactivatingOffline(true);
+    try {
+      for (const ch of activeOfflineChannels) {
+        await saveLiveChannel({ ...ch, isActive: false });
+      }
+      toast.success(`${activeOfflineChannels.length} canal(is) offline desativado(s) do /ao-vivo.`);
+      await loadChannels();
+    } catch {
+      toast.error("Erro ao desativar canais offline.");
+    } finally {
+      setIsDeactivatingOffline(false);
+    }
+  };
+
+  const renderHealthBadge = (result?: StreamHealthResult) => {
+    if (!result || result.status === "idle") return null;
+    if (result.status === "checking") {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
+          <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+          Testando...
+        </span>
+      );
+    }
+    if (result.status === "online") {
+      return (
+        <span
+          title={result.reason}
+          className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[10px] font-black text-emerald-300"
+        >
+          <Wifi className="h-3 w-3" />
+          Online
+        </span>
+      );
+    }
+    if (result.status === "mixed-content") {
+      return (
+        <span
+          title={result.reason}
+          className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+        >
+          <ShieldAlert className="h-3 w-3" />
+          HTTP Inseguro
+        </span>
+      );
+    }
+    if (result.status === "iframe") {
+      return (
+        <span
+          title={result.reason}
+          className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 border border-sky-500/40 px-2 py-0.5 text-[10px] font-bold text-sky-300"
+        >
+          Iframe
+        </span>
+      );
+    }
+    return (
+      <span
+        title={result.reason}
+        className="inline-flex items-center gap-1 rounded-md bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-300"
+      >
+        <WifiOff className="h-3 w-3" />
+        {result.reason || "Offline / CORS"}
+      </span>
+    );
   };
 
   const handleM3uFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -280,6 +456,32 @@ export const AdminLiveChannelsTab: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleCheckSavedChannelsHealth}
+            disabled={isCheckingChannels || channels.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 px-3.5 py-2 text-xs font-bold text-sky-300 cursor-pointer disabled:opacity-40"
+          >
+            {isCheckingChannels ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Activity className="h-3.5 w-3.5" />
+            )}
+            {isCheckingChannels
+              ? `Testando (${channelCheckProgress.done}/${channelCheckProgress.total})...`
+              : "Verificar sinal"}
+          </button>
+          {activeOfflineChannels.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDeactivateAllOffline}
+              disabled={isDeactivatingOffline}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-3.5 py-2 text-xs font-bold text-rose-300 cursor-pointer disabled:opacity-40"
+            >
+              <WifiOff className="h-3.5 w-3.5" />
+              Desativar {activeOfflineChannels.length} offline
+            </button>
+          )}
+          <button
+            type="button"
             onClick={loadChannels}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
           >
@@ -382,6 +584,31 @@ export const AdminLiveChannelsTab: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCheckM3uHealth}
+                    disabled={isCheckingM3u || filteredM3u.length === 0}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1.5 text-[11px] font-bold text-sky-300 cursor-pointer disabled:opacity-40"
+                  >
+                    {isCheckingM3u ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Activity className="h-3.5 w-3.5" />
+                    )}
+                    {isCheckingM3u
+                      ? `Testando (${m3uCheckProgress.done}/${m3uCheckProgress.total})...`
+                      : "Verificar sinal da lista"}
+                  </button>
+                  {onlineM3uCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={selectOnlyOnlineM3u}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-black text-emerald-200 cursor-pointer"
+                    >
+                      <Wifi className="h-3.5 w-3.5" />
+                      Selecionar apenas Online ({onlineM3uCount})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setM3uSearch("desenho")}
@@ -523,7 +750,10 @@ export const AdminLiveChannelsTab: React.FC = () => {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                            {renderHealthBadge(m3uHealthMap[item.tempId])}
+                          </div>
                           <p className="text-[11px] text-zinc-400 truncate">
                             {item.groupTitle || item.suggestedCategory} •{" "}
                             <span className="uppercase text-emerald-400">{item.streamType}</span>
@@ -771,6 +1001,7 @@ export const AdminLiveChannelsTab: React.FC = () => {
                     <span className="rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">
                       {ch.streamType === "iframe" ? "Iframe" : "HLS"}
                     </span>
+                    {renderHealthBadge(channelHealthMap[ch.id])}
                     {ch.isVipOnly && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
                         <Crown className="h-3 w-3" /> Vitalício
