@@ -12,11 +12,18 @@ import {
   Lock,
   LogIn,
   Sparkles,
+  Cast,
 } from "lucide-react";
-import { getProxiedStreamUrl, type LiveChannel } from "@/lib/liveChannels";
+import {
+  getProxiedStreamUrl,
+  formatChannelDisplayName,
+  type LiveChannel,
+} from "@/lib/liveChannels";
 import { isMixedContentUrl } from "@/components/ResilientVideoPlayer";
 import { useFreeWatchTimer } from "@/hooks/useFreeWatchTimer";
+import { useScreenCast } from "@/hooks/useScreenCast";
 import { FreeLimitModal } from "@/components/vip/FreeLimitModal";
+import { TvCastModal } from "@/components/TvCastModal";
 
 type SignalStatus = "connecting" | "live" | "error" | "mixed-content";
 
@@ -39,6 +46,22 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
   const [isLimitModalOpen, setIsLimitModalOpen] = useState(false);
+  const [isCastModalOpen, setIsCastModalOpen] = useState(false);
+
+  const displayChannelName = formatChannelDisplayName(channel.name);
+
+  const {
+    castState,
+    targetDeviceName,
+    triggerCast,
+    triggerScreenShare,
+    disconnectCast,
+  } = useScreenCast({
+    videoRef,
+    videoTitle: displayChannelName,
+    videoUrl: channel.streamUrl,
+    posterUrl: channel.logoUrl || channel.logo || undefined,
+  });
 
   const {
     requiresLogin,
@@ -234,15 +257,32 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
         </div>
 
         {!isLocked && (
-          <button
-            type="button"
-            onClick={handleReconnect}
-            className="btn-physical pointer-events-auto inline-flex items-center gap-1.5 rounded-xl bg-surface-base/90 hover:bg-surface-elevated border border-border px-3 py-1.5 text-xs font-bold text-foreground cursor-pointer"
-            title="Reconectar sinal do canal"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-primary" />
-            <span className="hidden sm:inline">Reconectar</span>
-          </button>
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsCastModalOpen(true)}
+              className={`btn-physical inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                castState === "connected"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-surface-base/90 hover:bg-surface-elevated border-border text-foreground"
+              }`}
+              title="Transmitir ou espelhar canal na TV"
+            >
+              <Cast className={`h-3.5 w-3.5 ${castState === "connected" ? "text-primary-foreground" : "text-primary"}`} />
+              <span className="hidden sm:inline">
+                {castState === "connected" ? "Na TV" : "Transmitir"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReconnect}
+              className="btn-physical inline-flex items-center gap-1.5 rounded-xl bg-surface-base/90 hover:bg-surface-elevated border border-border px-3 py-1.5 text-xs font-bold text-foreground cursor-pointer"
+              title="Reconectar sinal do canal"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline">Reconectar</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -394,6 +434,19 @@ export const LivePlayer: React.FC<LivePlayerProps> = ({
           </button>
         </div>
       )}
+
+      {/* Modal de Transmissão e Espelhamento na TV */}
+      <TvCastModal
+        isOpen={isCastModalOpen}
+        onClose={() => setIsCastModalOpen(false)}
+        onTriggerCast={triggerCast}
+        onTriggerScreenShare={triggerScreenShare}
+        castState={castState}
+        targetDeviceName={targetDeviceName}
+        onDisconnect={disconnectCast}
+        showTitle={displayChannelName}
+        episodeTitle={channel.epgLabel || `Ao Vivo • ${channel.category}`}
+      />
     </div>
   );
 };

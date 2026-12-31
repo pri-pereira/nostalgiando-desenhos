@@ -23,8 +23,9 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
       description: "Pica-Pau clássico, Corrida Maluca, Tom & Jerry e os pioneiros da animação mundial.",
       icon: Tv,
       count: countDecade("anos-50-60"),
-      iconTone: "text-primary",
-      dotTone: "bg-primary",
+      gradient: "from-amber-600/30 via-amber-900/10 to-card",
+      border: "border-amber-500/25 hover:border-amber-500/50",
+      accent: "text-amber-400",
       categoryParam: "classicos-tv-aberta",
     },
     {
@@ -34,8 +35,9 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
       description: "O auge da Hanna-Barbera, Zé Colmeia, Scooby-Doo e as manhãs preguiçosas de TV.",
       icon: Radio,
       count: countDecade("anos-70"),
-      iconTone: "text-emerald-400",
-      dotTone: "bg-emerald-400",
+      gradient: "from-emerald-600/25 via-emerald-950/15 to-card",
+      border: "border-emerald-500/25 hover:border-emerald-500/50",
+      accent: "text-emerald-400",
       categoryParam: "bau-hanna-barbera",
     },
     {
@@ -45,8 +47,9 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
       description: "Caverna do Dragão, He-Man, ThunderCats, Tokusatsu e guerreiros cósmicos inesquecíveis.",
       icon: Flame,
       count: countDecade("anos-80"),
-      iconTone: "text-rose-400",
-      dotTone: "bg-rose-400",
+      gradient: "from-rose-600/30 via-purple-950/15 to-card",
+      border: "border-rose-500/25 hover:border-rose-500/50",
+      accent: "text-rose-400",
       categoryParam: "aventura-fantasia",
     },
     {
@@ -56,8 +59,9 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
       description: "Cavaleiros do Zodíaco, Yu Yu Hakusho, Pokémon e a era de ouro da TV Manchete.",
       icon: Zap,
       count: countDecade("anos-90-2000"),
-      iconTone: "text-accent",
-      dotTone: "bg-accent",
+      gradient: "from-sky-600/25 via-indigo-950/15 to-card",
+      border: "border-sky-500/25 hover:border-sky-500/50",
+      accent: "text-sky-400",
       categoryParam: "desenhos-japoneses",
     },
   ];
@@ -78,7 +82,7 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
         </Link>
       </div>
 
-      {/* Bento Grid com hierarquia das 3 superfícies (sem degradê colorido no card inteiro) */}
+      {/* Bento Grid com as cores originais de cada época + microinteração física */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         {cards.map((card) => {
           const Icon = card.icon;
@@ -87,18 +91,17 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
               key={card.id}
               to="/categoria/$id"
               params={{ id: card.categoryParam }}
-              className="card-physical group relative rounded-2xl p-5 bg-surface-raised border border-border hover:border-primary/55 hover:bg-surface-elevated/60 shadow-card flex flex-col justify-between"
+              className={`card-physical group relative rounded-3xl p-5 sm:p-6 bg-gradient-to-br ${card.gradient} border ${card.border} shadow-card overflow-hidden flex flex-col justify-between`}
             >
               <div>
                 <div className="flex items-center justify-between mb-4">
                   <div
-                    className={`grid h-11 w-11 place-items-center rounded-xl bg-surface-elevated border border-border ${card.iconTone}`}
+                    className={`grid h-12 w-12 place-items-center rounded-2xl bg-black/40 border border-white/10 ${card.accent}`}
                   >
-                    <Icon className="h-5 w-5" />
+                    <Icon className="h-6 w-6" />
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-bold text-foreground border border-border">
-                    <span className={`h-1.5 w-1.5 rounded-full ${card.dotTone}`} />
+                  <span className="rounded-full bg-black/50 px-2.5 py-1 text-xs font-bold text-foreground border border-white/10">
                     {card.subtitle}
                   </span>
                 </div>
@@ -111,11 +114,11 @@ export function DecadesBentoGrid({ shows }: DecadesBentoGridProps) {
                 </p>
               </div>
 
-              <div className="mt-5 pt-3 border-t border-border/70 flex items-center justify-between text-xs font-bold">
+              <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-xs font-bold">
                 <span className="text-muted-foreground tabular-nums">
                   {card.count > 0 ? `${card.count} títulos` : "Coleção clássica"}
                 </span>
-                <span className="text-primary group-hover:translate-x-0.5 motion-physical">
+                <span className={`${card.accent} group-hover:translate-x-0.5 motion-physical`}>
                   Explorar →
                 </span>
               </div>
